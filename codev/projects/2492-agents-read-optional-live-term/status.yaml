@@ -8,25 +8,25 @@ plan_phases:
     status: complete
   - id: builder_timing
     title: 'Builder timing facts: estimateAt, estimateChangedAt, phaseSince'
-    status: in_progress
+    status: complete
   - id: tree_slot
     title: MachineTreeSection action and content slot; LiveSession
-    status: pending
+    status: in_progress
   - id: browser_and_docs
     title: Browser test at phone and wide widths; docs
     status: pending
-current_plan_phase: builder_timing
+current_plan_phase: tree_slot
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:52:14.339Z'
-updated_at: '2026-12-19T23:45:48.467Z'
+updated_at: '2026-12-19T23:45:55.687Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-19T22:09:36.172Z'
@@ -34,3 +34,5 @@ context_refreshes:
   - boundary: plan-phase:builder_timing
     offered_at: '2026-12-19T22:55:24.563Z'
     acknowledged_at: '2026-12-19T22:56:15.953Z'
+  - boundary: plan-phase:tree_slot
+    offered_at: '2026-12-19T23:45:55.643Z'
