@@ -1221,6 +1221,33 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     return sent;
   }
 
+  /**
+   * Issue #2485: every length of `res`'s queue Tower reads from now on, so a test can tell whether the
+   * window was still queued at each of Tower's checks. How much of a window the operating system's
+   * socket buffers take from the queue, and when, depends on the machine and its load; what Tower
+   * saw does not.
+   */
+  function queueReadings(res: http.ServerResponse): number[] {
+    const readings: number[] = [];
+    let proto: object | null = Object.getPrototypeOf(res);
+    let getter: (() => number) | undefined;
+    while (proto !== null && getter === undefined) {
+      getter = Object.getOwnPropertyDescriptor(proto, 'writableLength')?.get as (() => number) | undefined;
+      proto = Object.getPrototypeOf(proto);
+    }
+    if (getter === undefined) throw new Error('writableLength has no getter on the response');
+    const read = getter;
+    Object.defineProperty(res, 'writableLength', {
+      configurable: true,
+      get(this: http.ServerResponse) {
+        const length = read.call(this);
+        readings.push(length);
+        return length;
+      },
+    });
+    return readings;
+  }
+
   /** The numbers in Tower's one line for the stream it ended. */
   function endedNumbers(): { queued: number; bound: number; allowance: number } {
     const ended = logs.filter(line => line.includes('ended a stream'));
@@ -1259,6 +1286,9 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     const windowQueued = await waitUntil(() => res.writableLength > CONVERSATION_STREAM_QUEUE_BYTES, 1000);
     const queuedAfterWindow = res.writableLength;
     if (process.platform !== 'win32') expect(windowQueued).toBe(true);
+    // From here, every reading of the queue (Tower's checks included): the window keeps its allowance
+    // only while none of them found the queue within 1 MiB.
+    const readings = queueReadings(res);
     // Small writes on top of the window: the stream stays.
     for (let n = 0; n < 50; n += 1) {
       sink.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: n * 500, text: `A short line ${n}.` });
@@ -1271,13 +1301,14 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     const cards = await cardsUntilEnded(sink, res);
     expect(res.destroyed).toBe(true);
     const { queued, bound, allowance } = endedNumbers();
-    // The window's allowance while the window is in the queue; none once it is not.
-    if (windowQueued) expect(allowance).toBeGreaterThan(6 * 1024 * 1024);
-    else expect(allowance).toBe(0);
+    // The window's allowance while the window is in the queue; none once a check found it drained.
+    const windowDrained = !windowQueued || readings.some(length => length <= CONVERSATION_STREAM_QUEUE_BYTES);
+    if (windowDrained) expect(allowance).toBe(0);
+    else expect(allowance).toBeGreaterThan(6 * 1024 * 1024);
     expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES + allowance);
     expect(queued).toBeGreaterThan(bound);
     (task.meta as Record<string, unknown>).streamStalledInWindow = {
-      platform: process.platform, received: page.opening.length, windowQueued, queuedAfterWindow, cards, queued, bound, allowance,
+      platform: process.platform, received: page.opening.length, windowQueued, windowDrained, queuedAfterWindow, cards, queued, bound, allowance,
     };
     page.socket.destroy();
   });
