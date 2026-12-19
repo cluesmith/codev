@@ -1,7 +1,7 @@
 id: '2492'
 title: agents-read-optional-live-term
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:52:14.339Z'
-updated_at: '2026-12-19T21:55:34.126Z'
+updated_at: '2026-12-19T22:02:32.643Z'
