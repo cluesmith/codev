@@ -18,6 +18,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { parseAddress } from '@cluesmith/codev-sdk/address';
+import type { AgentAddress } from '@cluesmith/codev-types';
 import { getFrameworkCacheDir } from './skeleton.js';
 import { defaultInteractiveShell } from './platform.js';
 import { validateCustomHarnessConfig } from '../agent-farm/utils/harness.js';
@@ -98,6 +100,8 @@ export interface CodevConfig {
      */
     claudeAccountDialog?: ClaudeAccountDialogSetting;
   };
+  /** Issue #2453: machine-only quota watch settings. */
+  quota?: { alarmLines?: number[]; alarmTo?: string };
   /** Custom harness provider definitions. Keys are harness names, values define role injection. */
   harness?: Record<string, {
     roleArgs: string[];
@@ -641,6 +645,27 @@ export function loadMachineConfig(): CodevConfig {
   validateMachineManagerConfig(merged);
   validateTowerConfig(merged);
   return merged;
+}
+
+/** A watch setting error safe to repeat to the Machine Manager: its words never quote the value. */
+export class QuotaAlarmConfigError extends Error {}
+
+/** Read just the quota watch settings, independently of ordinary quota reads. */
+export function resolveQuotaAlarmSettings(config: CodevConfig): { lines: number[]; to: AgentAddress | null } {
+  const section: unknown = config.quota;
+  if (section === undefined) return { lines: [60, 75, 90], to: null };
+  if (!isPlainObject(section)) throw new QuotaAlarmConfigError('quota in ~/.codev/config.json must be an object');
+  const { alarmLines, alarmTo } = section;
+  if (alarmLines !== undefined && (!Array.isArray(alarmLines)
+      || !alarmLines.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100))) {
+    throw new QuotaAlarmConfigError('quota.alarmLines in ~/.codev/config.json must be a list of percentages from 0 to 100');
+  }
+  const parsed = typeof alarmTo === 'string' ? parseAddress(alarmTo.trim()) : null;
+  if (alarmTo !== undefined && !parsed?.ok) {
+    // The address may contain the owner's identity; name the setting, not the value.
+    throw new QuotaAlarmConfigError('quota.alarmTo in ~/.codev/config.json must be an afx send address');
+  }
+  return { lines: [...new Set<number>(alarmLines ?? [60, 75, 90])].sort((a, b) => a - b), to: parsed?.ok ? parsed.address : null };
 }
 
 /** The one choice of Claude Code's account dialog Tower may take, in the dialog's own words (Spec 2320). */
