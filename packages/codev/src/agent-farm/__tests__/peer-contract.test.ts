@@ -966,11 +966,13 @@ describe("Issue #2105: a discovery answer's manager", () => {
     expect(older.answer).not.toHaveProperty('manager');
   });
 
-  it('reads only its own fields, and fails the answer when it does not fit, as any known field does', () => {
+  it('reads only its own fields and otherwise leaves unreadable manager data absent', () => {
     expect(answeredWith({ manager: { reach: 'yes', live: false, later: 1 } }).answer).toMatchObject({ manager: { reach: 'yes', live: false } });
     expect((answeredWith({ manager: { reach: 'yes', live: false, later: 1 } }).answer as { manager: object }).manager).not.toHaveProperty('later');
     for (const bad of [null, 'yes', { reach: 'yes' }, { reach: 'yes', live: 'true' }, { reach: 'no' }, { reach: 'no', reason: 'later' }, { reach: 'maybe' }]) {
-      expect(answeredWith({ manager: bad }), JSON.stringify(bad)).toMatchObject({ decidedBy: 'none', outcome: 'unavailable', reason: 'tower-error' });
+      const answer = answeredWith({ manager: bad });
+      expect(answer, JSON.stringify(bad)).toMatchObject({ decidedBy: 'receiver', outcome: 'answered' });
+      expect(answer.answer).not.toHaveProperty('manager');
     }
   });
 
