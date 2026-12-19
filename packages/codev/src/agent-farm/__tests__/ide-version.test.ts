@@ -141,18 +141,14 @@ describe('compareVersions', () => {
 describe('buildIdeServerEnv', () => {
   const nodeDir = dirname(process.execPath);
 
-  // Base PATH entries that are never Node's own directory (on a machine whose node is /usr/bin/node,
-  // '/usr/bin' would be de-duplicated, rightly, and the expectations below would not hold).
-  const OTHER = ['/opt/not-node/bin', '/opt/not-node/sbin'];
-
   it('prepends the running Node directory to PATH', () => {
-    const env = buildIdeServerEnv({ PATH: OTHER.join(delimiter) });
-    expect(env.PATH.split(delimiter)).toEqual([nodeDir, ...OTHER]);
+    const env = buildIdeServerEnv({ PATH: ['/usr/bin', '/bin'].join(delimiter) });
+    expect(env.PATH.split(delimiter)).toEqual([nodeDir, '/usr/bin', '/bin']);
   });
 
   it('moves the Node directory to the front when it appears later, without duplicating it', () => {
-    const env = buildIdeServerEnv({ PATH: [OTHER[0], nodeDir, OTHER[1], nodeDir].join(delimiter) });
-    expect(env.PATH.split(delimiter)).toEqual([nodeDir, ...OTHER]);
+    const env = buildIdeServerEnv({ PATH: ['/usr/bin', nodeDir, '/bin', nodeDir].join(delimiter) });
+    expect(env.PATH.split(delimiter)).toEqual([nodeDir, '/usr/bin', '/bin']);
   });
 
   it.skipIf(posixStubsOnly)('sets PATH when the base env has none', () => {
