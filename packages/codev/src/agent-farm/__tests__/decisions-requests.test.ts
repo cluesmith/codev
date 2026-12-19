@@ -732,6 +732,29 @@ describe('Spec 2462 follow-up routes', () => {
     expect(deliverToManager).not.toHaveBeenCalled();
   });
 
+  it('logs refused owner replies and Done without writing extra posts or notices', async () => {
+    const id = await follow();
+    const missing = id === 'followup.00000000' ? 'followup.00000001' : 'followup.00000000';
+    const reply = { id, text: 'A reply', requestId: 'owner-press' };
+    expect(await call(handleRequestsPost, { ...reply, text: 'x'.repeat(MAX_THREAD_TEXT_LENGTH + 1) }))
+      .toMatchObject({ status: 400, body: { code: 'text-too-long' } });
+    expect(saved()).toEqual([]);
+    expect((await call(handleRequestsPost, reply)).status).toBe(200);
+    expect((await call(handleRequestsPost, { ...reply, text: 'Different words' })).body)
+      .toMatchObject({ code: 'invalid-request' });
+    expect((await done(id)).status).toBe(200);
+    expect((await call(handleRequestsPost, { ...reply, requestId: 'new-press' })).body)
+      .toMatchObject({ code: 'followup-ended' });
+    expect((await done(missing)).body).toMatchObject({ code: 'followup-unknown' });
+    for (const [action, target, code] of [
+      ['request', id, 'text-too-long'], ['request', id, 'invalid-request'],
+      ['request', id, 'followup-ended'], ['Done', missing, 'followup-unknown'],
+    ]) {
+      expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining(`Attention ${action} refused for ${target} (${code})`));
+    }
+    expect(saved()).toHaveLength(2);
+  });
+
   it('refuses a new reply without the opener but still records owner Done, or lets only the opener end it by command', async () => {
     const a = await follow();
     const b = await follow();
@@ -740,6 +763,7 @@ describe('Spec 2462 follow-up routes', () => {
     expect(saved()).toEqual([]);
     architects = ['main'];
     expect((await send({ id: a })).body).toMatchObject({ code: 'no-recipient' });
+    expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining(`Attention request refused for ${a} (no-recipient)`));
     expect((await done(a)).status).toBe(200);
     expect(saved()).toEqual([{ id: expect.any(String), to_agent: 'ops', body: `DONE ${a}: the owner ended this follow-up.` }]);
   });

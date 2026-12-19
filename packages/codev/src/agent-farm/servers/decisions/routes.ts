@@ -725,7 +725,7 @@ export async function handleRequestsPost(
   if (!parsed.ok) return refuse(parsed, typeof read.body.id === 'string' ? read.body.id : undefined);
   const { id, text, requestId } = parsed.request;
   const lost = id === undefined ? 'the request was not sent' : 'the reply was not sent';
-  if (id !== undefined && isFollowupId(id)) return replyOnFollowup(res, log, threads, id, text, requestId);
+  if (id !== undefined && isFollowupId(id)) return replyOnFollowup(res, log, refuse, threads, id, text, requestId);
   if (id !== undefined && !isRequestId(id)) {
     return refuse(refusal('invalid-request', `${id} is not a request, so ${lost}; a question on an item is asked on the item.`), id);
   }
@@ -804,7 +804,7 @@ export async function handleRequestsDone(
   const read = await readRequestBody(req);
   if (!read.ok) return refuse(read);
   const { id } = read;
-  if (isFollowupId(id)) return ownerEndsFollowup(res, log, threads, id);
+  if (isFollowupId(id)) return ownerEndsFollowup(res, log, refuse, threads, id);
   if (!isRequestId(id)) return refuse(refusal('invalid-request', `${id} is not a request, so nothing was ended.`), id);
   const managerMessageId = randomUUID();
   let managerTold = false;
@@ -961,7 +961,10 @@ export async function handleFollowupDone(req: http.IncomingMessage, res: http.Se
 }
 
 /** Store the owner's words and their inbox entry together, then use the request delivery path. */
-async function replyOnFollowup(res: http.ServerResponse, log: DecisionsLog, threads: ThreadPorts, id: string, text: string, pressId: string): Promise<void> {
+async function replyOnFollowup(res: http.ServerResponse, log: DecisionsLog, refuse: ReturnType<typeof refuser>, threads: ThreadPorts, id: string, text: string, pressId: string): Promise<void> {
+  // Check before recording: the reply may quote the longest multi-byte title.
+  const overLimit = messageLimitError(followupReplyMessage(id, '📌'.repeat(FOLLOWUP_TITLE_MAX), text));
+  if (overLimit) return refuse(refusal('text-too-long', overLimit), id);
   const messageId = randomUUID();
   let recipient: string | undefined;
   const result = replyToFollowup(
@@ -972,15 +975,15 @@ async function replyOnFollowup(res: http.ServerResponse, log: DecisionsLog, thre
       recipient = row.architect;
     },
   );
-  if (result === 'press-reused') return sendRefusal(res, refusal('invalid-request', 'This reply press was already used for other words.'));
-  if (result === 'no-recipient') return sendRefusal(res, refusal('no-recipient', 'The architect who opened the follow-up is no longer registered, so the reply was not sent.'));
-  if (result !== 'recorded' && result !== 'already') return sendRefusal(res, followupRefusal(id, result));
+  if (result === 'press-reused') return refuse(refusal('invalid-request', 'This reply press was already used for other words.'), id);
+  if (result === 'no-recipient') return refuse(refusal('no-recipient', 'The architect who opened the follow-up is no longer registered, so the reply was not sent.'), id);
+  if (result !== 'recorded' && result !== 'already') return refuse(followupRefusal(id, result), id);
   send(res, 200, { ok: true, id, requests: recordedTracking(threads) });
   if (recipient !== undefined) await offerFollowupMessage(threads, recipient, messageId, log);
 }
 
 /** The owner's Done queues one message to the recorded address, even if that name is offline. */
-async function ownerEndsFollowup(res: http.ServerResponse, log: DecisionsLog, threads: ThreadPorts, id: string): Promise<void> {
+async function ownerEndsFollowup(res: http.ServerResponse, log: DecisionsLog, refuse: ReturnType<typeof refuser>, threads: ThreadPorts, id: string): Promise<void> {
   const messageId = randomUUID();
   let recipient: string | undefined;
   const result = endFollowup(threads.db, { workspacePath: threads.workspacePath, itemId: id }, {
@@ -989,7 +992,7 @@ async function ownerEndsFollowup(res: http.ServerResponse, log: DecisionsLog, th
       recipient = row.architect;
     },
   });
-  if (result !== 'recorded' && result !== 'already') return sendRefusal(res, followupRefusal(id, result));
+  if (result !== 'recorded' && result !== 'already') return refuse(followupRefusal(id, result), id);
   send(res, 200, { ok: true, id, requests: recordedTracking(threads) });
   if (recipient !== undefined) await offerFollowupMessage(threads, recipient, messageId, log);
 }

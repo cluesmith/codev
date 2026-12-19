@@ -181,7 +181,10 @@ export interface MachineDecisionsWorkspace {
    * from another Tower's read and from an older Tower.
    */
   requests?: DecisionRequests;
-  /** Spec 2462: full threads for this Tower's own page, not the peer or CLI projection. */
+  /**
+   * Spec 2462: full threads for this Tower's own page, not the peer or CLI projection.
+   * In the machine report follow-ups live here at workspace level, never inside requests.
+   */
   followups?: DecisionFollowup[];
   /**
    * Spec 2294: the workspace's stuck terminals, oldest first, whether or not it has a Decisions file

@@ -1073,6 +1073,7 @@ given in chat is kept only by the item's line in `## Ruled`, so such an item is 
 The owner can track a request (Track, beside Done): it leaves their open list until an architect
 answers it again, and the Machine Manager gets one `TRACK <request-id>` line, and a `DONE` line when
 the owner ends it. A tracked request takes answers as before; each new one brings it back.
+
 An architect's own promise goes in a **follow-up**, not an item. For the owner's word, open an
 item instead. `follow` is architect-only (not a builder, plain shell or Machine Manager) and
 prints `followup.` plus eight hex characters; that prefix is reserved and item lint reports it.
