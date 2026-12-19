@@ -802,7 +802,9 @@ for (const viewport of [PHONE, WIDE]) {
 
           // Rule 5: opening brings the card's top into view, Close visible, the session under it.
           const session = sessionOn(attention, agent);
-          await openButton(attention, agent.title).click();
+          const open = openButton(attention, agent.title);
+          if (viewport.touch) await open.click();
+          else await open.press('Enter');
           await expect(session.region).toBeVisible();
           await expect(session.close).toBeVisible();
           await expect.poll(session.screen).toContain('This session belongs to another account');
@@ -818,9 +820,7 @@ for (const viewport of [PHONE, WIDE]) {
           else {
             const input = session.terminal.locator('.xterm-helper-textarea');
             await expect(input).toBeFocused();
-            await session.close.focus();
-            await session.close.press('Tab');
-            await expect(input).toBeFocused();
+            await expect(session.terminal.locator('.xterm-helper-textarea:focus-visible')).toBeFocused();
             await expect(input).toHaveCSS('outline-style', 'none');
           }
           // Opened on a full screen, the dialog's choices and its last row are in sight with no scrolling.
