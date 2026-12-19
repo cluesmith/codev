@@ -7,7 +7,7 @@
  * hold characters that move a terminal's cursor.
  */
 
-import type { AttentionHistoryEntry, AttentionHistoryExport, AttentionHistoryRuling, DecisionQaEntry } from '@cluesmith/codev-types';
+import type { AttentionHistoryEntry, AttentionHistoryExport, AttentionHistoryRuling, DecisionFollowup, DecisionQaEntry } from '@cluesmith/codev-types';
 import { shellWord } from '../../lib/shell-quote.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { normalizeRemoteBody } from '../peer/contract.js';
@@ -131,8 +131,24 @@ export async function loggedItem(client: ReturnType<typeof getTowerClient>, work
 export function renderEntries(entries: readonly AttentionHistoryEntry[]): string[] {
   return entries.flatMap((entry, i) => [
     ...(i === 0 ? [] : ['', '']),
-    ...(entry.type === 'item' ? renderEntry(entry) : renderThread({ id: entry.id, open: entry.outcome === 'open', qa: printableQa(entry.qa) })),
+    ...(entry.followup !== undefined ? renderFollowup(entry.followup, entry.outcome === 'open') :
+      entry.type === 'item' ? renderEntry(entry) : renderThread({ id: entry.id, open: entry.outcome === 'open', qa: printableQa(entry.qa) })),
   ]);
+}
+
+/** A follow-up as the local CLI displays it, including history, not as an item or request. */
+export function renderFollowup(followup: DecisionFollowup, open = followup.endedAt === null): string[] {
+  const lines = [
+    `${oneLine(followup.id)} (${open ? 'tracking' : 'ended'}): ${oneLine(followup.title)}`,
+    `  ${oneLine(followup.architect)} follows up · Owes: ${oneLine(followup.owes)}`,
+  ];
+  if (followup.dueAt !== null) lines.push(`  Due: ${stamp(followup.dueAt)}`);
+  if (followup.latestNewsAt !== null) lines.push(`  Latest news: ${stamp(followup.latestNewsAt)}`);
+  for (const post of followup.posts) {
+    const author = post.kind === 'news' ? oneLine(followup.architect) : 'Owner';
+    lines.push('', `${author} · ${stamp(post.at)}`, ...indented(post.markdown));
+  }
+  return lines;
 }
 
 const printableQa = (qa: readonly DecisionQaEntry[]): DecisionQaEntry[] => qa.map((entry) => ({ ...entry, markdown: printable(entry.markdown) }));

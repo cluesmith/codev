@@ -29,6 +29,7 @@
 
 import type {
   DecisionItem,
+  DecisionFollowup,
   DecisionKind,
   DecisionQaEntry,
   DecisionRequest,
@@ -99,6 +100,15 @@ export interface MachineRequestRow {
   age: string | null;
 }
 
+/** In the existing Tracking list, never in the request/count buckets. */
+export interface MachineFollowupRow {
+  key: string;
+  workspacePath: string;
+  workspaceName: string;
+  title: string;
+  followup: DecisionFollowup;
+}
+
 /** Spec 2294: one stuck terminal of the machine, as the list's Stuck group shows it. */
 export interface MachineStuckRow {
   /** Unique in the list, stable across reads: the workspace and the terminal's id. */
@@ -133,6 +143,7 @@ export interface MachineDecisionsList {
   requests: MachineRequestRow[];
   /** Spec 2299: every running workspace's tracked requests, oldest first. */
   tracked: MachineRequestRow[];
+  followups: MachineFollowupRow[];
   /** Spec 2294: every running workspace's stuck terminals and the Machine Manager's, oldest first. */
   stuck: MachineStuckRow[];
 }
@@ -365,6 +376,10 @@ export function buildDecisionsList(report: MachineDecisionsReport, now: number):
     notes: byName.flatMap(workspaceNotes),
     requests: requestRows('open'),
     tracked: requestRows('tracked'),
+    followups: byName.flatMap((ws) => (ws.followups ?? []).map((followup) => ({
+      key: `followup:${JSON.stringify([ws.path, followup.id])}`, workspacePath: ws.path, workspaceName: ws.name,
+      title: followup.title, followup,
+    }))).sort((a, b) => compareText(a.followup.openedAt, b.followup.openedAt)),
     stuck: stuckRows(report, now),
   };
 }
@@ -389,7 +404,7 @@ export interface DecisionsMenuWorkspace {
  * fewer than two have, since a menu of one would hide nothing. The Machine Manager belongs to no
  * workspace, so its stuck terminal is in none.
  */
-export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'tracked' | 'stuck'>): DecisionsMenuWorkspace[] {
+export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'tracked' | 'followups' | 'stuck'>): DecisionsMenuWorkspace[] {
   const byPath = new Map<string, DecisionsMenuWorkspace>();
   const add = (row: { workspacePath: string; workspaceName: string }, counted: 'waiting' | 'stuck' | 'responding' | null) => {
     const entry = byPath.get(row.workspacePath) ?? { path: row.workspacePath, name: row.workspaceName, waiting: 0, stuck: 0, responding: 0 };
@@ -399,6 +414,7 @@ export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'request
   for (const row of list.rows) add(row, 'waiting');
   for (const row of list.requests) add(row, waitsOnOwner(row) ? 'waiting' : 'responding');
   for (const row of list.tracked) add(row, null);
+  for (const row of list.followups) add(row, null);
   for (const row of list.stuck) {
     if (row.workspacePath !== null && row.workspaceName !== null) add({ workspacePath: row.workspacePath, workspaceName: row.workspaceName }, 'stuck');
   }
@@ -423,6 +439,7 @@ export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: s
     notes: list.notes,
     requests: list.requests.filter((row) => row.workspacePath === workspacePath),
     tracked: list.tracked.filter((row) => row.workspacePath === workspacePath),
+    followups: list.followups.filter((row) => row.workspacePath === workspacePath),
     stuck: list.stuck.filter((row) => row.workspacePath === workspacePath),
   };
 }
@@ -496,7 +513,9 @@ export function rulingInputs(ws: MachineDecisionsWorkspace | null): {
   requests: DecisionRequests | null;
 } {
   if (ws === null) return { doc: null, gone: 'workspace-stopped', requests: null };
-  return { doc: ws.open, gone: ws.hasFile === false ? 'file-missing' : null, requests: ws.requests ?? null };
+  const requests = ws.requests === undefined ? null
+    : ws.followups === undefined ? ws.requests : { ...ws.requests, followups: ws.followups };
+  return { doc: ws.open, gone: ws.hasFile === false ? 'file-missing' : null, requests };
 }
 
 /** Spec 2269: a running workspace the request form can send to, its `main` being registered. */

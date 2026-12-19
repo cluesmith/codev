@@ -17,9 +17,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ensureLocalKey } from '@cluesmith/codev-core/auth';
 import { TowerClient } from '@cluesmith/codev-sdk/tower-client';
-import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
+import { NOT_ATTACHABLE, TOWER_KEY_HEADER } from '@cluesmith/codev-types';
 import { createIsolatedAgentFarmDir, encodeWorkspacePath, removeIsolatedAgentFarmDir, startTower, waitFor, type TowerHandle } from './helpers/tower-test-utils.js';
-import { NOT_AN_IMAGE, PASTE_IMAGE_NAME } from '../servers/paste-images.js';
+import { PASTE_IMAGE_NAME } from '../servers/paste-images.js';
 
 const POSIX = process.platform !== 'win32';
 const HOUR = 60 * 60 * 1000;
@@ -119,9 +119,9 @@ describe('the paste-image route\'s callers keep working (Spec 2337 R1, SC7a)', (
     const fromPage = await pageUpload(Buffer.from('plain text, not a picture'), 'image/png');
     const empty = await pageUpload(Buffer.alloc(0), 'image/png');
 
-    expect(fromVscode).toEqual({ ok: false, error: NOT_AN_IMAGE });
+    expect(fromVscode).toEqual({ ok: false, error: NOT_ATTACHABLE });
     expect(fromPage.status).toBe(415);
-    expect(await fromPage.json()).toEqual({ error: NOT_AN_IMAGE });
+    expect(await fromPage.json()).toEqual({ error: NOT_ATTACHABLE });
     expect(empty.status).toBe(415);
     expect(routeFiles()).toEqual(before);
   });

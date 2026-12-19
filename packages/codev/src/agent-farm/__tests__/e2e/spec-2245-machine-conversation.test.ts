@@ -397,7 +397,7 @@ function attachedImages(parts: ReturnType<typeof paneOf>): Locator {
 
 /** Attach `files` by the box's button, as a person does: on a phone, a tap. */
 async function attachByButton(page: Page, parts: ReturnType<typeof paneOf>, files: readonly InputFile[], touch: boolean): Promise<void> {
-  await chooseFiles(page, parts.view.getByRole('button', { name: 'Attach an image' }), files, touch);
+  await chooseFiles(page, parts.view.getByRole('button', { name: 'Attach a file' }), files, touch);
 }
 
 /** Where Tower keeps the images it takes: its own state folder's `paste-images`. */

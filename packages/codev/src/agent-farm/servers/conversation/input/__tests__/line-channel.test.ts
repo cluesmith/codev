@@ -245,9 +245,9 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
     fs.rmSync(state, { recursive: true, force: true });
   });
 
-  /** An upload through the route's own writer, into the test's folder. */
-  function upload(bytes: Buffer = PNG): string {
-    const written = writePasteImage(bytes, dir);
+  /** An upload through the route's own writer, into the test's folder; a document's with its own name (Issue #2460). */
+  function upload(bytes: Buffer = PNG, name: string | null = null): string {
+    const written = writePasteImage(bytes, dir, {}, name);
     if (!written.ok) throw new Error(written.error);
     return written.path;
   }
@@ -313,6 +313,39 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
     }
   });
 
+  it('Issue #2460: a document is no image: its path follows the text as "Attached: <path>", only the images are pasted, and Press Enter compares with what was written', async () => {
+    const a = upload();
+    const paper = upload(Buffer.from('%PDF-1.7\ninvented'), 'paper.pdf');
+    const notes = upload(Buffer.from('# Notes\n'), 'notes.md');
+    const { channel, pending, results, lasts, logs } = images();
+    channel.take(line({ id: 1, text: 'read these', attachments: [paper, a, notes] }));
+    const written = `read these\nAttached: ${paper}\nAttached: ${notes}`;
+    expect(pending.map(p => [p.text, p.options.images])).toEqual([[written, [a]]]);
+    pending[0].resolve('written');
+    await channel.settled();
+    expect(results()).toEqual([{ id: 1, status: 'written' }]);
+    expect(noPath(logs)).toBe(true);
+    channel.take(frame('key', { id: 1, key: 'enter' }));
+    await channel.settled();
+    expect(lasts).toEqual([{ text: written, pasted: false, images: 1 }]);
+  });
+
+  it('Issue #2460: a line that is exactly 64 KiB once its document\'s path follows it is taken; its images take nothing of the limit', async () => {
+    const paper = upload(Buffer.from('%PDF-1.7\ninvented'), 'paper.pdf');
+    const text = 'x'.repeat(LINE_MAX_BYTES - Buffer.byteLength(`\nAttached: ${paper}`));
+    const { channel, pending } = images();
+    channel.take(line({ id: 1, text, attachments: [paper, upload()] }));
+    expect(pending.map(p => Buffer.byteLength(p.text))).toEqual([LINE_MAX_BYTES]);
+  });
+
+  it('Issue #2460: a line of a document alone is an ordinary line, "Attached: <path>", with no images to paste', async () => {
+    const paper = upload(Buffer.from('%PDF-1.7\ninvented'), 'paper.pdf');
+    const { channel, pending } = images();
+    channel.take(line({ id: 1, text: '', attachments: [paper] }));
+    expect(pending.map(p => p.text)).toEqual([`Attached: ${paper}`]);
+    expect(pending[0].options).not.toHaveProperty('images');
+  });
+
   it('a line without images is delivered as before: no images passed, and Press Enter compares with its text alone', async () => {
     const { channel, pending, lasts } = images();
     channel.take(line({ id: 1, text: 'plain', attachments: [] }));
@@ -358,6 +391,8 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
     [`${LINE_IMAGES_MAX + 1} uploads`, () => ({ attachments: Array.from({ length: LINE_IMAGES_MAX + 1 }, () => upload()) })],
     ['an entry that is not a string', () => ({ attachments: [upload(), 42] })],
     ['an upload on a command line', () => ({ text: ' /model foo', attachments: [upload()] })],
+    // Issue #2460: the text is within the limit; written with its document's path after it, it is not.
+    ['text the document\'s path takes past 64 KiB', () => ({ text: 'x'.repeat(LINE_MAX_BYTES - 10), attachments: [upload(Buffer.from('%PDF-1.7'), 'paper.pdf')] })],
     ['an upload not Tower\'s with one that is gone', () => {
       const gone = upload();
       fs.unlinkSync(gone);

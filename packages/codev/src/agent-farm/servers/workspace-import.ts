@@ -40,6 +40,7 @@ import {
 } from '@cluesmith/codev-types';
 import { getGlobalDb, getGlobalDbPath } from '../db/index.js';
 import { insertImportedItems } from '../db/attention-log.js';
+import { importFollowups } from '../db/attention-followups.js';
 import { insertImportedThreads } from '../db/attention-thread.js';
 import { enqueue as enqueueMailbox, type EnqueueInput } from '../db/mailbox.js';
 import { importedFromJson, readSourceTower, type DbMailbox } from '../db/types.js';
@@ -261,6 +262,7 @@ const ROW_TABLES = [
   { table: 'cron_tasks', name: 'task_name', named: true },
   { table: 'attention_item', name: 'item_id', named: false },
   { table: 'attention_thread', name: 'item_id', named: false },
+  { table: 'attention_followup', name: 'item_id', named: false },
 ] as const;
 
 /** One refusal per table that already holds a row for the path, naming each row that has a name. */
@@ -374,6 +376,7 @@ function writeImport(db: Database.Database, input: WriteInput, deps: WorkspaceIm
     if (attention !== undefined) {
       insertImportedItems(db, ws, attention.items);
       insertImportedThreads(db, ws, attention);
+      importFollowups(db, ws, attention.followups ?? []);
     }
 
     insertWorkspaceImport(db, {

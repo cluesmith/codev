@@ -8,9 +8,13 @@
  * No test launches Codex: the captures stand in for it (SC9).
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IMAGE_ATTACH_WAIT_MS, cleanLine, type ControlMessage } from '@cluesmith/codev-types';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
+import { ownPasteImage, pasteImageDir, writePasteImage } from '../../../paste-images.js';
 import { PASTE_BEGIN, PASTE_CHUNK_BYTES, PASTE_END } from '../../../message-write.js';
 import { holdSessionToRead, isSubmissionInFlight, resetSubmissionChains } from '../../../session-submit.js';
 import { CLEAR_KEY_GAP_MS } from '../clear-box.js';
@@ -310,6 +314,36 @@ describe('a line into Codex\'s box (R3; SC2)', () => {
     await vi.advanceTimersByTimeAsync(IMAGE_ATTACH_WAIT_MS + 1_000);
     expect(await done).toBe('image-not-attached');
     expect(session.data()).toEqual(framePath('/tower/paste-images/lost.png'));
+  });
+});
+
+describe("a document into Codex's box (Issue #2460 on Spec 2414's line path)", () => {
+  it('a PDF and a text file on a Codex tab: one paste of the text, then "Attached: <path>" for each, then Enter; nothing pasted as an image', async () => {
+    const state = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2414-doc-')));
+    try {
+      const dir = pasteImageDir(state);
+      const upload = (bytes: Buffer, name: string): string => {
+        const made = writePasteImage(bytes, dir, {}, name);
+        if (!made.ok) throw new Error(made.error);
+        return made.path;
+      };
+      const paper = upload(Buffer.from('%PDF-1.7\ninvented'), 'paper.pdf');
+      const notes = upload(Buffer.from('# Notes\n'), 'notes.md');
+      const session = new CodexTerminal(await codexScreen('box', 'turn:one-row'));
+      const sent: ControlMessage[] = [];
+      const channel = new LineChannel({ session, input: () => CODEX_INPUT, send: message => sent.push(message), log: () => undefined, ownImage: file => ownPasteImage(file, dir) });
+      vi.useFakeTimers();
+      channel.take({ type: 'line', payload: { id: 1, text: 'Read these', attachments: [paper, notes] } } as ControlMessage & { type: LineFrameType });
+      await vi.advanceTimersByTimeAsync(1_000);
+      await channel.settled();
+      expect(sent).toContainEqual({ type: 'line-result', payload: { id: 1, status: 'written' } });
+      const writes = session.data();
+      expect(writes.at(-1)).toBe(ENTER);
+      expect(lineOf(writes.slice(0, -1))).toBe(`Read these\nAttached: ${paper}\nAttached: ${notes}`);
+      expect(session.writes.every(w => w.held)).toBe(true);
+    } finally {
+      fs.rmSync(state, { recursive: true, force: true });
+    }
   });
 });
 

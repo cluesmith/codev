@@ -13,11 +13,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONVERSATION_HARNESSES, conversationHarness, type ConversationEntry, type ConversationReporterCase } from '@cluesmith/codev-types';
+import { CONVERSATION_HARNESSES, NOT_ATTACHABLE, conversationHarness, type ConversationEntry, type ConversationReporterCase } from '@cluesmith/codev-types';
 import { TerminalLink, type LinkFrame } from '../../src/components/terminalLink.js';
 import { MisfitBanner } from '../../src/conversation/cards/MisfitBanner.js';
 import ConversationView from '../../src/conversation/ConversationView.js';
-import { addFiles, checkImageFile } from '../../src/conversation/input/attachments.js';
 import {
   differsNotice,
   pastedStays,
@@ -270,7 +269,7 @@ describe('a Codex tab (SC-PAGE-1)', () => {
     expect(document.body.textContent).not.toContain('takes typing in its terminal');
     expect(box()).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Attach an image' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Attach a file' }).hasAttribute('disabled')).toBe(false);
     // Stop: on while the served state is working, off while Codex waits on an approval or is idle (R5.3).
     state('working');
     expect(stopButton().hasAttribute('disabled')).toBe(false);
@@ -478,12 +477,13 @@ describe('the box on a Codex tab (Spec 2414: R1, R2, R3.4, R3.7, R7.2; SC7, SC11
     expect(switched).toEqual(['terminal']);
   });
 
-  it('an image Codex did not take: the line and its image come back, the notice names Codex; a type it does not take is named so', async () => {
+  it('an image Codex did not take: the line and its image come back, the notice names Codex; a type not on the list is refused in the sentence true for both agents (Issue #2460)', async () => {
     const picker = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
     await act(async () => {
       fireEvent.change(picker(), { target: { files: [new File(['a'], 'a.png', { type: 'image/png' }), new File(['h'], 'photo.heic', { type: 'image/heic' })] } });
     });
-    expect(noticeText()).toBe('photo.heic: not an image Codex takes (PNG, JPEG, GIF or WebP).');
+    expect(noticeText()).toBe(`photo.heic: ${NOT_ATTACHABLE.charAt(0).toLowerCase()}${NOT_ATTACHABLE.slice(1)}.`);
+    expect(noticeText()).not.toContain('Claude');
     send('What is in this picture?');
     expect(terminal.frames('line')).toEqual([{ id: 1, text: 'What is in this picture?', attachments: ['/p/a.png'] }]);
     terminal.answer('line-result', { id: 1, status: 'image-not-attached' });
@@ -491,6 +491,19 @@ describe('the box on a Codex tab (Spec 2414: R1, R2, R3.4, R3.7, R7.2; SC7, SC11
     expect(noticeButtons()).toEqual(['Clear it', 'Open terminal', '×']);
     expect(box().value).toBe('What is in this picture?');
     expect(document.querySelectorAll('.cv-attachment-thumb')).toHaveLength(1);
+  });
+
+  it('a PDF and a text file on a Codex tab are attached and go with the line, as on Claude Code (Issue #2460); Tower writes them as "Attached: <path>" (codex-line.test.ts)', async () => {
+    const picker = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await act(async () => {
+      fireEvent.change(picker(), { target: { files: [new File(['%PDF-1.7'], 'paper.pdf', { type: 'application/pdf' }), new File(['# Notes'], 'notes.md', { type: '' })] } });
+    });
+    expect(notice()).toBeNull();
+    send('Read these');
+    expect(terminal.frames('line')).toEqual([{ id: 1, text: 'Read these', attachments: ['/p/paper.pdf', '/p/notes.md'] }]);
+    terminal.answer('line-result', { id: 1, status: 'written' });
+    expect(box().value).toBe('');
+    expect(notice()).toBeNull();
   });
 
   it('Stop sends Esc while Codex works; its refusal names Codex; the view stays on its tab (R5, SC11)', async () => {
@@ -715,8 +728,6 @@ describe("every word of the box names the tab's program (SC7, SC8)", () => {
     ['keyNotice, caret-not-at-end', program => keyNotice('clear-composer', { status: 'not-ready', refusal: 'caret-not-at-end' }, program)?.text, "Not cleared: the cursor in Claude Code's input box is not at its end."],
     ['notTakenWord', notTakenWord, 'Claude Code has not taken this line yet'],
     ['cannotTellWord', cannotTellWord, 'The view cannot tell whether Claude Code took this line'],
-    ['checkImageFile', program => checkImageFile({ name: 'photo.heic', type: 'image/heic', size: 1 }, program), 'photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP)'],
-    ['addFiles', program => addFiles(0, [{ name: 'photo.heic', type: 'image/heic', size: 1 }], program).notice, 'photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP).'],
   ];
 
   it.each(words)('%s: Claude Code\'s text as before; on a Codex tab it names Codex and never Claude Code', (_name, said, claude) => {

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { DecisionQaEntry } from '@cluesmith/codev-types';
+import type { DecisionFollowup, DecisionQaEntry } from '@cluesmith/codev-types';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
 import { isRequestId } from './itemId.js';
 import { respondingLabel } from './requests.js';
@@ -19,6 +19,10 @@ function daysAgo(instant: Date): number {
 /** An entry's time in the viewer's clock: the time alone for one of today's, or one written with no date. */
 function entryTime({ time, instant, timeOnly }: DecisionQaEntry): string {
   if (instant === undefined) return time;
+  return instantTime(instant, timeOnly);
+}
+
+export function instantTime(instant: string, timeOnly = false): string {
   const at = new Date(instant);
   if (timeOnly || daysAgo(at) === 0) return at.toLocaleString(undefined, CLOCK);
   const year: Intl.DateTimeFormatOptions = at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
@@ -198,9 +202,32 @@ function ThreadEntry({ itemId, entry, passedOver, ended }: { itemId: string; ent
  * Spec 2338 (D9): `ended`, the thread of a topic that has ended (a History card): a question with no
  * answer says so, never that someone is answering it.
  */
-export function Thread({ itemId, entries, ended = false }: { itemId: string; entries: readonly DecisionQaEntry[]; ended?: boolean }) {
+export function Thread({ itemId, entries = [], ended = false, followup }: {
+  itemId: string;
+  entries?: readonly DecisionQaEntry[];
+  ended?: boolean;
+  followup?: Pick<DecisionFollowup, 'architect' | 'posts'>;
+}) {
   const [open, setOpen] = useState(false);
   const listId = useId();
+  if (followup !== undefined) {
+    return (
+      <div className="decisions-thread">
+        <ol id={listId} className="decisions-thread-list" aria-label="Follow-up thread">
+          {followup.posts.map((post, index) => (
+            <li key={index} className={`decisions-thread-entry decisions-thread-${post.kind === 'reply' ? 'asked' : 'answer'}`}>
+              <div className="decisions-thread-label">
+                <span className="decisions-thread-who">{post.kind === 'reply' ? 'You replied' : followup.architect}</span>
+                <span className="decisions-thread-dot" aria-hidden="true">·</span>
+                <time className="decisions-thread-time" dateTime={post.at}>{instantTime(post.at)}</time>
+              </div>
+              <DecisionsMarkdown source={post.markdown} />
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
   const folded = foldedEntries(entries);
   // A request is answered once its latest question is, whatever an earlier one lacks.
   const latest = entries.filter((entry): entry is Asked => entry.kind === 'asked').at(-1);

@@ -651,7 +651,7 @@ for (const viewport of [PHONE, DESKTOP]) {
           const { pathname } = new URL(response.url());
           if (pathname.endsWith('/api/paste-image')) uploads.push(`${response.status()} ${pathname}`);
         });
-        await chooseFiles(attention, session.conversation.getByRole('button', { name: 'Attach an image' }), [CIRCLE], viewport.touch);
+        await chooseFiles(attention, session.conversation.getByRole('button', { name: 'Attach a file' }), [CIRCLE], viewport.touch);
         const attached = session.conversation.getByRole('list', { name: 'Attached images' }).getByRole('listitem');
         await expect(attached.first()).toHaveAttribute('data-state', 'ready');
         expect(uploads).toHaveLength(1);

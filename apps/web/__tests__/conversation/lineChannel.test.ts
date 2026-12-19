@@ -657,6 +657,7 @@ describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
     file: new Blob([String(n)], { type: 'image/png' }),
     name: `photo-${n}.png`,
     preview: `blob:page/${n}`,
+    kind: 'image',
   });
 
   /** A connection whose Tower answers the hello with `input-ready` saying `payload`. */
@@ -684,6 +685,17 @@ describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
     expect(progresses()).toEqual(['unknown']);
   });
 
+  it('a line with a document (Issue #2460): its path goes in the frame, and only its images add to the answer wait', () => {
+    answered({ drafts: true, images: true });
+    const paper: LineImage = { path: '/state/paste-images/paste-9-paper.pdf', file: new Blob(['%PDF-']), name: 'paper.pdf', preview: 'blob:page/9', kind: 'document' };
+    channel.send('read this', [image(1), paper]);
+    expect(connection.sent.find(frame => frame.type === 'line')).toEqual({ type: 'line', payload: { id: 1, text: 'read this', attachments: [image(1).path, paper.path] } });
+    vi.advanceTimersByTime(LINE_ANSWER_WAIT_MS + IMAGE_ATTACH_WAIT_MS - 1);
+    expect(progresses()).toEqual(['sending']);
+    vi.advanceTimersByTime(1);
+    expect(progresses()).toEqual(['unknown']);
+  });
+
   it('a line without images is as before: no attachments in its frame, none on the line, the 10 s wait', () => {
     answered({ drafts: true, images: true });
     channel.send('plain');
@@ -705,6 +717,16 @@ describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
     const five = Array.from({ length: LINE_IMAGES_MAX + 1 }, (_, i) => image(i + 1));
     expect(channel.send('x', five)).toEqual({ sent: false, reason: 'too-many-images' });
     expect(connection.lines()).toEqual([]);
+  });
+
+  it('Issue #2460: the limit holds for the line as Tower writes it, its documents\' paths after the text; an image\'s path takes nothing of it', () => {
+    const doc = { path: '/p/paste-images/paste-00000000-0000-4000-8000-000000000000-paper.pdf', file: new Blob(['%PDF-']), name: 'paper.pdf', preview: 'blob:d', kind: 'document' as const };
+    const image = { path: '/p/paste-images/paste-00000000-0000-4000-8000-000000000001.png', file: new Blob(['x']), name: 'a.png', preview: 'blob:i', kind: 'image' as const };
+    answered({ images: true });
+    const room = LINE_MAX_BYTES - `\nAttached: ${doc.path}`.length;
+    expect(channel.send('a'.repeat(room + 1), [doc])).toEqual({ sent: false, reason: 'too-long' });
+    expect(channel.send('a'.repeat(LINE_MAX_BYTES), [image])).toMatchObject({ sent: true });
+    expect(connection.lines()).toHaveLength(1);
   });
 
   it('the new statuses settle the line and bring it back with its images; lines behind it are not sent', () => {

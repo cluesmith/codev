@@ -7,7 +7,8 @@
  * other parts' limit on one value does not apply to it.
  */
 
-import { isRequestId, type RowRule } from '@cluesmith/codev-types';
+import { FOLLOWUP_TITLE_MAX, FOLLOWUP_OWES_MAX, isFollowupLine, isRequestId, type RowRule } from '@cluesmith/codev-types';
+import { DEFAULT_ARCHITECT_NAME, validateArchitectName } from '../../utils/architect-name.js';
 
 /** Say one thing wrong with a row (`items #3`), or with the part as a whole (null). */
 export type RefuseAttention = (row: string | null, rule: RowRule, sentence: string) => void;
@@ -15,7 +16,7 @@ export type RefuseAttention = (row: string | null, rule: RowRule, sentence: stri
 /** The last time a JavaScript date can hold, in epoch ms: a later one cannot be printed. */
 const MAX_TIME = 8_640_000_000_000_000;
 
-type Check = { holds: (value: unknown) => boolean; rule: RowRule; must: string };
+type Check = { holds: (value: unknown) => boolean; rule: RowRule; must: string; optional?: true };
 
 const TEXT: Check = { holds: (v) => typeof v === 'string', rule: 'type', must: 'must be text' };
 const NAME: Check = { holds: (v) => typeof v === 'string' && v !== '', rule: 'type', must: 'must be text, and not empty' };
@@ -34,12 +35,30 @@ const oneOf = (...words: string[]): Check => ({
   must: `must be one of ${words.join(', ')}`,
 });
 
-const PART = { items: LIST, thread: LIST, requestsDone: LIST };
+const PART = { items: LIST, thread: LIST, requestsDone: LIST, followups: { ...LIST, optional: true } } as const;
 const ITEM = { item_id: NAME, first_seen_at: TIME, left_at: orNull(TIME), closing_line: orNull(TEXT), texts: LIST, rulings: LIST };
 const ITEM_TEXT = { at: TIME, kind: oneOf('decision', 'task', 'information', 'operational', 'unknown'), title: TEXT, text: TEXT };
 const ITEM_RULING = { at: TIME, route: oneOf('tab', 'file'), word: orNull(NAME), text: TEXT, lifted_at: orNull(TIME) };
 const THREAD = { item_id: NAME, number: NUMBER, kind: oneOf('question', 'answer'), agent: NAME, text: TEXT, at: TIME };
 const REQUEST_DONE = { item_id: NAME, at: TIME };
+const line = (max: number): Check => ({
+  holds: (value) => isFollowupLine(value, max), rule: 'type', must: `must be a nonblank line of at most ${max} characters`,
+});
+const FOLLOWUP = {
+  item_id: {
+    holds: (v) => typeof v === 'string' && v.length === 17 && /^followup\.[0-9a-f]{8}$/.test(v),
+    rule: 'type', must: 'must be a follow-up id',
+  },
+  architect: { holds: (v) => typeof v === 'string' && v === v.trim() && (v === DEFAULT_ARCHITECT_NAME || validateArchitectName(v) === null), rule: 'type', must: 'must be an architect name' },
+  title: line(FOLLOWUP_TITLE_MAX),
+  owes: line(FOLLOWUP_OWES_MAX),
+  opened_at: TIME,
+  due_at: orNull({ holds: (v) => Number.isSafeInteger(v) && Math.abs(v as number) <= MAX_TIME, rule: 'type', must: 'must be a time' }),
+  ended_at: orNull(TIME),
+  due_noticed_at: orNull(TIME),
+  posts: LIST,
+} satisfies Record<string, Check>;
+const POST = { kind: oneOf('reply', 'news'), text: NAME, at: TIME };
 
 /** Whether `value` is an object of exactly these columns, each as its check wants it; says what is not. */
 function hasColumns<C extends Record<string, Check>>(
@@ -62,7 +81,9 @@ function hasColumns<C extends Record<string, Check>>(
     if (!Object.prototype.hasOwnProperty.call(columns, key)) bad('unknown-column', `has the column "${shown(key)}", which import does not carry`);
   }
   for (const [column, check] of Object.entries(columns)) {
-    if (!Object.prototype.hasOwnProperty.call(value, column)) bad('missing-column', `has no "${column}" column`);
+    if (!Object.prototype.hasOwnProperty.call(value, column)) {
+      if (!check.optional) bad('missing-column', `has no "${column}" column`);
+    }
     else if (!check.holds((value as Record<string, unknown>)[column])) bad(check.rule, `"${column}" ${check.must}`);
   }
   return good;
@@ -112,5 +133,15 @@ export function checkAttention(part: unknown, refuse: RefuseAttention, shown: (t
     if (!isRequestId(id) || !asked.has(id)) refuse(row, 'reference', `ends ${shown(id)}, which is no request in the archive`);
     if (ended.has(id)) refuse(row, 'duplicate', `ends ${shown(id)} again`);
     ended.add(id);
+  });
+
+  const followupIds = new Set<unknown>();
+  ((part.followups as unknown[] | undefined) ?? []).forEach((entry, i) => {
+    const row = `followups #${i + 1}`;
+    if (!hasColumns(entry, FOLLOWUP, row, refuse, shown)) return;
+    if (followupIds.has(entry.item_id)) refuse(row, 'duplicate', 'has a follow-up id used twice');
+    followupIds.add(entry.item_id);
+    if (entry.due_at === null && entry.due_noticed_at !== null) refuse(row, 'reference', 'was reminded without a due date');
+    (entry.posts as unknown[]).forEach((post, j) => hasColumns(post, POST, `${row} post #${j + 1}`, refuse, shown));
   });
 }

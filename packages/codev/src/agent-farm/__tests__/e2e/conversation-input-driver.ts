@@ -198,7 +198,7 @@ export class TowerInputDriver implements InputDriver {
   }
 
   get attachButton(): Locator {
-    return this.view.getByRole('button', { name: 'Attach an image', exact: true });
+    return this.view.getByRole('button', { name: 'Attach a file', exact: true });
   }
 
   /** The view's terminal on Tower. */

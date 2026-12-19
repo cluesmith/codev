@@ -20,7 +20,7 @@
 //     `/blob/` or `/tree/` link must name a commit. Nothing is fetched.
 
 import { classifyLines, type SourceLine } from './grammar.js';
-import { REQUEST_ID_PREFIX, STUCK_ID_PREFIX, isRequestId, isStuckId, type DecisionKind } from '@cluesmith/codev-types';
+import { FOLLOWUP_ID_PREFIX, REQUEST_ID_PREFIX, STUCK_ID_PREFIX, isFollowupId, isRequestId, isStuckId, type DecisionKind } from '@cluesmith/codev-types';
 import { CONTINUATION_INDENT_RE, KIND_LINE_RE, extractQa, optionSegments, parseDecisions, type ParsedItem } from './parse.js';
 
 export interface LintFinding {
@@ -141,6 +141,7 @@ function lintItem(
   }
   // Spec 2269: Tower makes request ids under this prefix, so an item under it could share their threads.
   if (isRequestId(item.id)) report(heading, `the id begins ${REQUEST_ID_PREFIX}, which Tower keeps for requests; write it as <name>-<n>`);
+  if (isFollowupId(item.id)) report(heading, `the id begins ${FOLLOWUP_ID_PREFIX}, which Tower keeps for architect follow-ups; write it as <name>-<n>`);
   if (isStuckId(item.id)) report(heading, `the id begins ${STUCK_ID_PREFIX}, which Tower keeps for stuck terminals; write it as <name>-<n>`);
   if (item.problems.includes('duplicate-id')) report(heading, `another item has the id ${item.id}; give each item its own id`);
   if (item.problems.includes('your-word-missing')) report(heading, `no **Your word:** line; end the item with ${WORD_LINE_FORM}`);

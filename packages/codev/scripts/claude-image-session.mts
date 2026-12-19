@@ -169,7 +169,7 @@ async function session(tower: ScratchClaudeTower): Promise<void> {
   const view = page.locator('.cv-view').first();
   await page.locator('.cv-view[data-lines="ready"]').first().waitFor({ timeout: 30_000 });
   const box = view.getByRole('textbox', { name: 'Type to the agent' });
-  const attachButton = view.getByRole('button', { name: 'Attach an image', exact: true });
+  const attachButton = view.getByRole('button', { name: 'Attach a file', exact: true });
   const sendButton = view.getByRole('button', { name: 'Send', exact: true });
   const stopButton = view.getByRole('button', { name: /^Stop/ });
 

@@ -8,11 +8,13 @@
  *
  * The images are thumbnails above the text, from the page's own copies: nothing is fetched to draw one
  * (R6.1). Each stands in a square of its own from the first draw, so the list does not move, and a reader
- * at its bottom stays there, when an image is decoded.
+ * at its bottom stays there, when an image is decoded. Its documents follow them, each as its name and,
+ * from the page's copy, its size (Issue #2460): never drawn, and never as Tower's path.
  */
 
 import { createContext } from 'react';
 import { imagePosition } from './attachments.js';
+import { FileChip } from './AttachmentStrip.js';
 import type { LineImage } from './lineChannel.js';
 
 /** A recorded prompt that is a line this page sent. */
@@ -32,6 +34,19 @@ export function LineImages({ images }: { images: readonly LineImage[] }) {
       {images.map((image, index) => (
         <li key={index}>
           <img className="cv-line-image" src={image.preview} alt={imagePosition(index, images.length)} title={image.name} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A line's documents (Issue #2460): each its name, and its size where the page has its copy. */
+export function LineFiles({ files }: { files: readonly { name: string; size: number | null }[] }) {
+  return (
+    <ul className="cv-line-images cv-line-files" aria-label="Files sent">
+      {files.map((file, index) => (
+        <li key={index}>
+          <FileChip name={file.name} size={file.size} />
         </li>
       ))}
     </ul>

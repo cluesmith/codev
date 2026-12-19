@@ -539,6 +539,38 @@ CREATE TABLE IF NOT EXISTS attention_request_tracked (
 `;
 
 /**
+ * Spec 2462: a follow-up belongs to a workspace and its opening architect. News and owner replies
+ * are appended independently; an internal key lets a workspace move without rewriting its posts.
+ */
+export const ATTENTION_FOLLOWUP_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_followup (
+  id INTEGER PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  architect TEXT NOT NULL,
+  title TEXT NOT NULL,
+  owes TEXT NOT NULL,
+  opened_at INTEGER NOT NULL,
+  due_at INTEGER,
+  ended_at INTEGER,
+  due_noticed_at INTEGER,
+  UNIQUE (workspace_path, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_attention_followup_due ON attention_followup(due_at)
+  WHERE due_at IS NOT NULL AND ended_at IS NULL AND due_noticed_at IS NULL;
+CREATE TABLE IF NOT EXISTS attention_followup_post (
+  id INTEGER PRIMARY KEY,
+  followup INTEGER NOT NULL REFERENCES attention_followup(id),
+  kind TEXT NOT NULL CHECK (kind IN ('news', 'reply')),
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  press_id TEXT,
+  UNIQUE (followup, press_id)
+);
+CREATE INDEX IF NOT EXISTS idx_attention_followup_post_thread ON attention_followup_post(followup, id);
+`;
+
+/**
  * Spec 2303: the kept log of Attention items. One `attention_item` row for each stay of an item on a
  * workspace's open list; each different text Tower saw of it (`attention_item_text`), and each ruling
  * found under its word line (`attention_item_ruling`), as rows that are only added. Three columns
@@ -839,6 +871,7 @@ ${ATTENTION_THREAD_SCHEMA}
 ${ATTENTION_REQUEST_DONE_SCHEMA}
 ${ATTENTION_REQUEST_TRACKED_SCHEMA}
 ${ATTENTION_LOG_SCHEMA}
+${ATTENTION_FOLLOWUP_SCHEMA}
 ${ATTENTION_CHANGES_SCHEMA}
 ${NOTIFICATIONS_SCHEMA}
 ${CONVERSATION_RECORD_SCHEMA}`;

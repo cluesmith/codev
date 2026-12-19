@@ -3,7 +3,7 @@
  * history --json` writes it. Every time is ISO 8601 UTC.
  */
 
-import type { DecisionKind, DecisionQaEntry } from './api.js';
+import type { DecisionFollowup, DecisionKind, DecisionQaEntry } from './api.js';
 
 /** `GET`: the log, newest first. Behind the local key, and never through Codev Cloud's tunnel. */
 export const ATTENTION_HISTORY_ROUTE = '/api/machine/attention-history';
@@ -63,7 +63,7 @@ export interface AttentionHistoryRuling {
 
 /** One stay of an item on the open list, or one request. */
 export interface AttentionHistoryEntry {
-  type: 'item' | 'request';
+  type: 'item' | 'request' | 'followup';
   id: string;
   title: string;
   /** An item's kind, from its last text; null for a request. */
@@ -86,6 +86,8 @@ export interface AttentionHistoryEntry {
   closingLine: string | null;
   /** The questions and answers Tower recorded. Those written in an item itself are in its text. */
   qa: DecisionQaEntry[];
+  /** The kept metadata and posts of a follow-up, separate from an item's/request's QA. */
+  followup?: DecisionFollowup;
 }
 
 export type AttentionHistoryRefusalCode = 'invalid-request' | 'workspace-unknown' | 'workspace-ambiguous';

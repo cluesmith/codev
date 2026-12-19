@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { DecisionItem, DecisionRequest, DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionFollowup, DecisionItem, DecisionRequest, DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionRequestResult, DecisionRuleResult, DecisionRulingResult, DecisionsFetchResult, DecisionsViewHost } from '../../host.js';
 import { answersHeld, requestTitle } from './requests.js';
+import { isFollowupId } from './itemId.js';
 
 /**
  * What the drafts are reconciled against: the file's open items. Only `items` is read, so the Tower
@@ -57,7 +58,7 @@ export interface ReplyDraft {
  * `no-recipient` is a question's only: its item is there, but nobody can be asked about it any more.
  * `request-ended` (Spec 2269) is a reply's only: its request was ended, here or elsewhere.
  */
-export type HeldReason = 'file-missing' | 'workspace-stopped' | 'gone' | 'duplicate' | 'ruled' | 'not-writable' | 'no-recipient' | 'request-ended';
+export type HeldReason = 'file-missing' | 'workspace-stopped' | 'gone' | 'duplicate' | 'ruled' | 'not-writable' | 'no-recipient' | 'request-ended' | 'followup-ended';
 
 /**
  * Why there is no document to reconcile against, when it is known to be gone (every draft is then
@@ -174,14 +175,16 @@ export interface QuestionHandlers {
 }
 
 /** Spec 2269: what a request's card does with the owner's input. */
+type ReplyTopic = DecisionRequest | DecisionFollowup;
+
 export interface RequestHandlers {
   /** The reply box's; absent when the host sends no requests (`sendRequest`), and the card then shows no box. */
   reply?: {
-    onEdit: (request: DecisionRequest, text: string) => void;
-    onReply: (request: DecisionRequest, draft: ReplyDraft) => void;
+    onEdit: (request: ReplyTopic, text: string) => void;
+    onReply: (request: ReplyTopic, draft: ReplyDraft) => void;
   };
   /** Done; absent when the host ends no requests (`endRequest`), and the card then shows none. */
-  onDone?: (request: DecisionRequest) => void;
+  onDone?: (request: ReplyTopic) => void;
   /**
    * Spec 2299: Track; absent when the host tracks no requests (`trackRequest`) or the Tower's requests
    * carry no `tracked` (it is older than Track), and the card then shows none.
@@ -356,9 +359,10 @@ function questionTarget(doc: RulingDocument | null, id: string, gone: DocumentGo
  * where its requests went with the file (the tab's document); the landing page, which reads a
  * workspace's requests apart from its file, keeps it.
  */
-function replyTarget(requests: DecisionRequests | null, id: string, gone: DocumentGone | null): DecisionRequest | HeldReason | null {
+function replyTarget(requests: DecisionRequests | null, id: string, gone: DocumentGone | null): ReplyTopic | HeldReason | null {
   if (gone === 'workspace-stopped' || (gone !== null && requests === null)) return gone;
   if (!requests) return null;
+  if (isFollowupId(id)) return requests.followups?.find((followup) => followup.id === id) ?? 'followup-ended';
   return [...requests.open, ...(requests.tracked ?? [])].find(request => request.id === id) ?? 'request-ended';
 }
 
@@ -903,12 +907,13 @@ export function useRulingState(
     setRuling(prev => afterReadAgain(prev, doc, id, flight));
   }, [onDocument, host]);
 
-  const onReplyEdit = useCallback((request: DecisionRequest, text: string) => {
-    setRuling(prev => withReply(prev, request.id, { ...prev.replies.get(request.id), title: requestTitle(request), text }, false));
+  const onReplyEdit = useCallback((request: ReplyTopic, text: string) => {
+    const title = 'posts' in request ? request.title : requestTitle(request);
+    setRuling(prev => withReply(prev, request.id, { ...prev.replies.get(request.id), title, text }, false));
   }, []);
 
   /** Spec 2269: send the owner's reply on a request to its architect. */
-  const onReply = useCallback(async (request: DecisionRequest, draft: ReplyDraft) => {
+  const onReply = useCallback(async (request: ReplyTopic, draft: ReplyDraft) => {
     const text = draft.text.trim();
     const sent = draft.sent?.text === text ? draft.sent : { text, requestId: newRequestId() };
     setRuling(prev => withReply(prev, request.id, { ...draft, sent, refusal: undefined }, true));
@@ -944,7 +949,7 @@ export function useRulingState(
   }, [onRequests]);
 
   /** Spec 2269: end a request (its Done). A reply still typed on it is then held, as for one ended elsewhere. */
-  const onDone = useCallback((request: DecisionRequest) => pressOn('ending', request.id, 'ended', async () => {
+  const onDone = useCallback((request: ReplyTopic) => pressOn('ending', request.id, 'ended', async () => {
     if (!host.endRequest) throw new Error('this page ends no requests');
     return host.endRequest(request.id);
   }), [host, pressOn]);

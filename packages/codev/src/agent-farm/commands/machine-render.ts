@@ -422,6 +422,12 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
       const tracked = request.trackedAt === undefined ? '' : ' (tracked)';
       lines.push(`    ${coded(request.code, `your request${tracked}: ${requestTitle(request)}`)}`, `      ${requestState(request)}`);
     }
+    for (const followup of w.followups ?? []) {
+      lines.push(`    ${followup.architect} follows up: ${followup.title} (${followup.id})`);
+      lines.push(`      owes: ${followup.owes}`);
+      if (followup.dueAt !== null) lines.push(`      due: ${followup.dueAt}`);
+      if (followup.latestNewsAt !== null) lines.push(`      latest news: ${followup.latestNewsAt}`);
+    }
     for (const terminal of w.stuck ?? []) {
       lines.push(`    ${coded(terminal.code, `${terminal.kind} ${terminal.agent} became stuck ${ago(terminal.since)}`)}`, `      ${terminal.why}`);
     }

@@ -37,7 +37,7 @@ export interface DrawnLine {
 }
 
 export function SentLineView({ line, pressEnter }: { line: DrawnLine; pressEnter?: () => void }) {
-  const parts: PromptPart[] = line.images.map((_, index) => ({ type: 'image', number: index + 1 }));
+  const parts: PromptPart[] = line.images.filter(file => file.kind === 'image').map((_, index) => ({ type: 'image', number: index + 1 }));
   if (line.text !== '') parts.push({ type: 'text', text: line.text });
   const item: PromptItem = {
     id: `sent:${line.key}`,
