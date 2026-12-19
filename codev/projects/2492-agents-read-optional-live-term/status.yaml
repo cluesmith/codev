@@ -1,17 +1,32 @@
 id: '2492'
 title: agents-read-optional-live-term
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: read_live_terminal
+    title: 'Agents read: terminalId and harness, per path'
+    status: in_progress
+  - id: builder_timing
+    title: 'Builder timing facts: estimateAt, estimateChangedAt, phaseSince'
+    status: pending
+  - id: tree_slot
+    title: MachineTreeSection action and content slot; LiveSession
+    status: pending
+  - id: browser_and_docs
+    title: Browser test at phone and wide widths; docs
+    status: pending
+current_plan_phase: read_live_terminal
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:52:14.339Z'
-updated_at: '2026-12-19T22:03:45.137Z'
+updated_at: '2026-12-19T22:09:36.240Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-19T22:09:36.172Z'
