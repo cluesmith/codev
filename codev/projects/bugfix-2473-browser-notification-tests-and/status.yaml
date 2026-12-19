@@ -1,7 +1,7 @@
 id: bugfix-2473
 title: browser-notification-tests-and
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T19:55:14.422Z'
-updated_at: '2026-12-19T08:59:03.490Z'
+updated_at: '2026-12-19T08:59:09.663Z'
 pr_history:
   - phase: pr
     pr_number: 2474
