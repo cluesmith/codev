@@ -15,3 +15,5 @@
 - `MachineAgentsSources.harnessOf` (Tower: `resolveProfileForSession(session, sessionAgentOf(agent))?.app`), same identity as `stuckRecord`.
 - Route strips both fields per request (`withoutLiveTerminals`, a copy) when `isOverTunnel(req)` and `connectedCloudServerUrl()` is null.
 - Peer read unchanged: the shared fixture now plants sentinel `terminalId`/`harness`, so the existing "no sentinel in any answer" test proves the allowlist leaves them out.
+- porch's tests check failed on 5 tests in files this change does not touch (IDE PATH tests that always fail with node in /usr/bin; stream.test large window; bugfix-2313 config watcher, which looks flaky). ide-version and stream.test fail the same way on main. Reported to the architect; waiting.
+- Architect: fix #2485's tests in this PR. Commit 459603ae5: IDE PATH tests use directories that are never Node's; the stream window test judges the allowance by every queue length Tower reads (the OS socket buffers take the window at a machine-dependent time). Config-watcher test was flaky: it passed on rerun.
