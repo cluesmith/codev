@@ -272,3 +272,7 @@ degrades to absent without dropping known addresses and reads; the encoder
 still requires a valid manager. The connect test asserts the current default
 coordinator disclosure, and release notes distinguish revoking architects
 from revoking the Manager. Four targeted suites passed all 189 tests.
+
+Integrated main at 8af7d0dd5 (PR #2474, the dashboard notification fix)
+without conflicts. Dispatching the Dashboard workflow on the resulting PR
+head; no approval or PR merge action.
