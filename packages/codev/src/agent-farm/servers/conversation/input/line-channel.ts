@@ -73,7 +73,7 @@ import {
 } from '@cluesmith/codev-types';
 import { ownPasteImage } from '../../paste-images.js';
 import type { BoxClock } from './composer.js';
-import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineProgress } from './deliver-line.js';
+import { deliverLine, lineTextForBox, type DeliverLineOptions, type DeliveredStatus, type LineProgress } from './deliver-line.js';
 import { lineSession, type LineSession, type LineTerminal } from './line-session.js';
 import type { InputProfile } from './profiles.js';
 import { putDraft, takeDraft, type DraftOptions, type DraftOutcome, type TakeRequest } from './draft.js';
@@ -353,7 +353,7 @@ export class LineChannel {
       const status = await (this.deps.deliver ?? deliverLine)(this.box(input), line.text, { progress, clock: this.deps.clock, ...images });
       if (status === 'written' || status === 'interrupted') {
         // The box may show it as the program's paste placeholder (Codex: past 1,000 characters, Spec 2414 R6.1).
-        const pasted = input.shownAsPlaceholder(line.text);
+        const pasted = input.shownAsPlaceholder(lineTextForBox(line.text));
         this.lastLine = { text: line.text, pasted, ...(line.images.length > 0 ? { images: line.images.length } : {}) };
       }
       return status;

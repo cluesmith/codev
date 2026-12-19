@@ -101,6 +101,10 @@ describe('stoppedLines: each condition, broken alone, keeps it (R5.4)', () => {
     expect(stopped([line({ sentWhile: null })])).toEqual([]);
   });
 
+  it('2: sent while the agent needed input, even if it is idle now', () => {
+    expect(stopped([line({ sentWhile: 'needs-input' })])).toEqual([]);
+  });
+
   it('3: the record shows it', () => {
     expect(stopped([line()], TURN_1_RECORD, IDLE, new Map([[1, { seen: 'taken', uuid: 'codex:5' }]]))).toEqual([]);
   });

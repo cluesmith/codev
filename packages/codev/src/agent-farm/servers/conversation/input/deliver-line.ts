@@ -106,6 +106,11 @@ const ENDS_IN_AT_WORD = /(?:^|\s)@\S*$/u;
 /** The Enter that sends the line, as its own write. */
 const ENTER = '\r';
 
+/** The exact text put in the box, including the space that dismisses an @-word picker. */
+export function lineTextForBox(text: string): string {
+  return ENDS_IN_AT_WORD.test(text) ? `${text} ` : text;
+}
+
 /**
  * How a line, as `cleanLine` leaves it, is written into `input`'s box (detail 11): typed pieces, or one
  * bracketed paste when the program takes every line as one (`alwaysPasted`: Codex) or `lineIsPasted`
@@ -113,7 +118,7 @@ const ENTER = '\r';
  * file.
  */
 export function frameLine(text: string, input: InputProfile): FramedLine {
-  return frameWritten(ENDS_IN_AT_WORD.test(text) ? `${text} ` : text, pastes(text, input));
+  return frameWritten(lineTextForBox(text), pastes(text, input));
 }
 
 /** How a draft is written (Issue #2260): as a line is, but exactly as written, since no Enter follows. */

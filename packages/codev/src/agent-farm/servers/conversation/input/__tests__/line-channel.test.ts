@@ -1016,6 +1016,17 @@ describe('LineChannel on a Codex terminal (Spec 2414, R8.1)', () => {
     expect(lasts).toEqual([{ text: 'x'.repeat(1_000), pasted: false }, { text: 'y'.repeat(1_001), pasted: true }]);
   });
 
+  it('a 1,000-character line ending in an @ word crosses the placeholder threshold after framing', async () => {
+    const { channel, lasts } = codex();
+    const text = 'x'.repeat(995) + ' @abc';
+    expect(text).toHaveLength(1_000);
+    channel.take(line({ id: 1, text }));
+    await channel.settled();
+    channel.take(frame('key', { id: 2, key: 'enter' }));
+    await channel.settled();
+    expect(lasts).toEqual([{ text, pasted: true }]);
+  });
+
   it('a Stop that was written is answered once, and no hand-back is watched for: Codex puts nothing back (R5.5)', async () => {
     const interrupted = vi.fn();
     const { channel, profiles, answers } = codex({ interrupted });

@@ -283,9 +283,9 @@ function writtenWhole(line: StoppedCandidate): boolean {
   return line.progress === 'written' && !lineIsCommand(line.text);
 }
 
-/** R5.4.2: the served state showed the agent not working when it was sent. A line written in a turn steers it. */
+/** R5.4.2: the served state showed the agent idle when it was sent. A line written in a turn steers it. */
 function sentWhileIdle(line: StoppedCandidate): boolean {
-  return line.sentWhile !== null && line.sentWhile !== 'working';
+  return line.sentWhile === 'idle';
 }
 
 /** R5.4.3: it is the only line of this page on its anchor that the record has not shown. */
