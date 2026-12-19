@@ -1,6 +1,6 @@
 /**
  * Spec 2458 (plan phase 3): the workspace page's builder rows show the builder's own estimate as plain
- * text in the Progress column: `40%`, `100%`, and nothing when the builder has said none (never `0%`
+ * text in the Estimate column: `40%`, `100%`, and nothing when the builder has said none (never `0%`
  * for "not said"). The bar is gone. A screen reader hears "Builder's estimate 40%".
  *
  * Mocks `/api/state` and `/api/overview` and asserts, in a real browser against the built dashboard
@@ -157,7 +157,7 @@ test.describe("Spec 2458: the builder's estimate on the workspace page", () => {
       await page.setViewportSize({ width, height });
       await show(page, builders(SAID));
 
-      await expect(page.getByRole('columnheader', { name: 'Progress' })).toBeAttached();
+      await expect(page.getByRole('columnheader', { name: 'Estimate' })).toBeAttached();
       const expected: Array<[string, string]> = [['61', '40%'], ['62', ''], ['63', '100%'], ['64', '']];
       for (const [issue, drawn] of expected) {
         const cell = await cellOf(rowOf(page, issue));

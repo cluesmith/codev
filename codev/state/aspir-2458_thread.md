@@ -225,3 +225,7 @@ head.
 ## Linux resume: merge origin/main
 
 Resolved the Tower routes conflict by retaining both the builder-estimate and quota-watch formatter imports; the send paths remain separate. Confirmed the merged afx skill copies match their skeleton twins and regenerated shipped skill hashes. The PR gate is still pending.
+
+## Integration review follow-up
+
+Renamed the workspace table heading to Estimate and pinned it in the browser test. The keep-list test now checks the actual estimate writer path. On the preceding installed Porch, `porch progress 2458 90` prints command help and exits 1; the optional estimate command does not block the protocol or change phase state.
