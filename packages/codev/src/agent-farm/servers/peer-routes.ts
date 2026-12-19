@@ -14,11 +14,11 @@
  *   GET  /api/peer/limits         the limits this Tower enforces itself, and Codev Cloud's
  *   GET  /api/peer/show           what a peer lets this Tower message ?tower=<tower-ref>, asked of it
  *   GET  /api/peer/status         remote messaging at a glance, from what this Tower knows (no cloud call)
- *   GET  /api/peer/outbox         mail from a workspace waiting here for a peer ?workspace=<path>
+ *   GET  /api/peer/outbox         mail waiting here for a peer ?workspace=<path> or ?scope=machine
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
  *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do and why, the sentence (no cloud call)
  *   POST /api/peer/coordinator    turn the account's coordinator off here (anyone), or back on (a person, at this machine)
- *   GET  /api/peer/read           one read ?read=machine|agents|decisions[&tower=<tower-ref>][&workspace=<name>]: this Tower's, or another's asked of it (Spec 2125)
+ *   GET  /api/peer/read           one read ?read=machine|agents|decisions|quota[&tower=<tower-ref>][&workspace=<name>]: this Tower's, or another's asked of it (Spec 2125; quota, Issue #2452, takes no workspace)
  *
  * Turning the switch on and adding a grant widen who may put text into an agent's prompt, or
  * read this Tower, so each requires `humanApproved: true`, which the CLI sends only for
@@ -833,10 +833,12 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     };
   }
 
-  /** Mail from one workspace waiting here for a peer, oldest first, and why none leaves when the queues are paused. */
+  /** Mail from one workspace (or Tower itself) waiting here for a peer, oldest first. */
   function getOutbox(url: URL): PeerOutboxResponse {
     const workspace = url.searchParams.get('workspace');
-    if (workspace === null || workspace === '') throw new RequestError(400, 'INVALID_PARAMS', "'workspace' is required.");
+    const machine = url.searchParams.get('scope') === 'machine';
+    if (machine && workspace !== null) throw new RequestError(400, 'INVALID_PARAMS', "Give either 'scope=machine' or 'workspace', not both.");
+    if (!machine && !workspace) throw new RequestError(400, 'INVALID_PARAMS', "'workspace' is required.");
     const db = deps.db();
     const queue = deps.cloud().outbox();
     const nameOf = peerNamer(db);
@@ -902,7 +904,8 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
    * Tower's answer, every page checked and joined, with `remote` and each page's time; a refusal of
    * its first page is `403 REMOTE_REFUSED`, as `afx peer show`'s is, and a read that stopped at a
    * later page is answered with what arrived, `remote.complete` false and `incomplete` saying why.
-   * `workspace` narrows the read to the workspace that answers to that name on the Tower read.
+   * `workspace` narrows the read to the workspace that answers to that name on the Tower read; the
+   * `quota` read (Issue #2452) is machine-wide and takes none.
    */
   async function getRead(url: URL, res: http.ServerResponse): Promise<void> {
     const read = url.searchParams.get('read');
@@ -910,6 +913,9 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       throw new RequestError(400, 'INVALID_PARAMS', `'read' must be one of: ${PEER_READ_NAMES.join(', ')}.`);
     }
     const name = url.searchParams.get('workspace');
+    if (read === 'quota' && name !== null) {
+      throw new RequestError(400, 'INVALID_PARAMS', "The quota read is the machine's: it takes no 'workspace'.");
+    }
     const tower = url.searchParams.get('tower');
     if (tower !== null) {
       const asked = await deps.cloud().read(tower, read as PeerReadName, name ?? undefined);

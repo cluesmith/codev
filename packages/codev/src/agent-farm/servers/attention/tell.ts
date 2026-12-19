@@ -11,19 +11,15 @@
  *   (`not-listening.ts`). One the person dismissed does not: it says nothing of who is listening.
  * - While the messages are off, one still held is withdrawn, so the Machine Manager is not given an old one
  *   as soon as it starts. Its changes stay untold, and are told, up to date, when they are on again.
+ * - Only a change that wakes the Machine Manager (`wake.ts`, Issue #2448) causes a message. The rest ride along:
+ *   untold until the next message, which tells them as they are then. A held message that no change wakes any
+ *   more, all of them overtaken, is withdrawn the same way, its changes left to ride.
  */
 
 import type Database from 'better-sqlite3';
 import { ATTENTION_CHANGES_SENDER } from '@cluesmith/codev-types';
 import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
-import {
-  firstUntoldAt,
-  forgetMessages,
-  markTold,
-  nameInMessage,
-  readUntold,
-  untoldMessageIds,
-} from '../../db/attention-changes.js';
+import { forgetMessages, markTold, nameInMessage, readUntold, untoldMessageIds } from '../../db/attention-changes.js';
 import { endTowerNotification } from '../../db/notifications.js';
 import { dismissHeldWithKey, findHeldWithKey, getById, lastDeliveredWithKey, supersede } from '../../db/mailbox.js';
 import { getRegisteredWorkspaces } from '../../state.js';
@@ -37,6 +33,7 @@ import { runningWorkspacePaths } from '../tower-messages.js';
 import { entryTracked, entryWaits } from './compare.js';
 import { attentionMessage, type WaitingNow } from './message.js';
 import { readNotificationRules, type NotificationRules } from './rules.js';
+import { MACHINE_MANAGER_WAKING, weighChanges, type WakingKind, type WeighedRow } from './wake.js';
 
 /** How long changes are gathered before a message is written. */
 export const ATTENTION_GATHER_MS = 5_000;
@@ -55,6 +52,8 @@ export interface AttentionTellerDeps {
   db(): Database.Database;
   /** Epoch ms. */
   now(): number;
+  /** The kinds of change that wake the receiver; the rest ride along. */
+  waking: readonly WakingKind[];
   /** The person's rules as they are now. */
   rules(): Promise<NotificationRules>;
   /** A lookup of workspaces' names as they are now: a workspace's path where it has none. */
@@ -70,8 +69,11 @@ export interface AttentionTellerDeps {
 
 export class AttentionTeller {
   private stopped = false;
-  /** The last message this Tower wrote, and the last change there was then, told in it or left for the next. */
-  private written: { id: string; upTo: number } | null = null;
+  /**
+   * The last message this Tower wrote, the last change there was then, told in it or left for the next, and the
+   * changes that woke it then (`wakingKey`).
+   */
+  private written: { id: string; upTo: number; waking: string } | null = null;
 
   constructor(private readonly deps: AttentionTellerDeps) {}
 
@@ -84,7 +86,12 @@ export class AttentionTeller {
   async tell(waitingNow: () => WaitingNow): Promise<void> {
     const db = this.deps.db();
     this.settle(db);
-    if (!this.isDue(db)) return;
+    const due = this.due(db);
+    if (due === 'withdraw') {
+      this.withdrawHeld('no change in it wakes the Machine Manager any more, so its changes ride along with the next');
+      return;
+    }
+    if (due !== 'write') return;
     const rules = await this.deps.rules();
     if (this.stopped) return;
     const written = db.transaction(() => this.write(db, rules, waitingNow)).immediate();
@@ -94,23 +101,35 @@ export class AttentionTeller {
     this.deps.deliver();
   }
 
-  /** When the first change the Machine Manager has not been told of was found; null when it was told of all. */
+  /**
+   * When the first untold change that wakes the Machine Manager was found; null with none. A change that rides
+   * waits for a message by design, which says nothing of who listens.
+   */
   untoldSince(): number | null {
     const db = this.deps.db();
     this.settle(db);
-    return firstUntoldAt(db, 0);
+    return firstWakingAt(this.weigh(db));
   }
 
-  /** When the first untold change to a request the person tracks now was found (Spec 2299); null with none. */
+  /**
+   * Since when an untold change to a request the person tracks now (Spec 2299) has been due in a message: from when
+   * it was found, or from {@link untoldSince} if that is later, since such a change rides. Null with none.
+   */
   trackedUntoldSince(): number | null {
     const db = this.deps.db();
     this.settle(db);
-    const found = readUntold(db).filter((change) => change.kind === 'request' && entryTracked(change.state)).map((change) => change.at);
-    return found.length === 0 ? null : Math.min(...found);
+    const weighed = this.weigh(db);
+    const due = firstWakingAt(weighed);
+    const found = weighed.filter((change) => change.kind === 'request' && entryTracked(change.state)).map((change) => change.at);
+    return due === null || found.length === 0 ? null : Math.max(due, Math.min(...found));
   }
 
   /** The messages are off: withdraw a held one, leaving its changes untold. */
   withdraw(): void {
+    this.withdrawHeld('it is off, or is not to be told of changes');
+  }
+
+  private withdrawHeld(why: string): void {
     const db = this.deps.db();
     const withdrawn = db.transaction(() => {
       this.settle(db);
@@ -121,8 +140,13 @@ export class AttentionTeller {
       return true;
     }).immediate();
     if (!withdrawn) return;
-    this.deps.log('INFO', '[attention] the held message to the Machine Manager is withdrawn: it is off, or is not to be told of changes');
+    this.deps.log('INFO', `[attention] the held message to the Machine Manager is withdrawn: ${why}`);
     this.deps.heldChanged();
+  }
+
+  /** The untold changes a message may tell now, each with the kind it wakes the Machine Manager as. */
+  private weigh(db: Database.Database): WeighedRow[] {
+    return weighChanges(readUntold(db), this.deps.waking, this.deps.now());
   }
 
   /** Mark the changes told whose message was delivered, or dismissed by the person. */
@@ -138,26 +162,37 @@ export class AttentionTeller {
     }
   }
 
-  private isDue(db: Database.Database): boolean {
+  /** Whether a message is to be written now, or the held one withdrawn; null for neither. */
+  private due(db: Database.Database): 'write' | 'withdraw' | null {
     const now = this.deps.now();
     const held = findHeldWithKey(db, null, ATTENTION_MESSAGE_KEY);
-    // A held message is replaced for a change newer than it, not for one it had no room for. One that another
-    // run of Tower wrote is replaced once, since how far it went is not known.
-    const first = firstUntoldAt(db, held !== null && held.id === this.written?.id ? this.written.upTo : 0);
-    if (first === null || !passed(first, ATTENTION_GATHER_MS - TICK_LENIENCY_MS, now)) return false;
-    if (held !== null) return true;
+    const weighed = this.weigh(db);
+    const gathered = (at: number): boolean => passed(at, ATTENTION_GATHER_MS - TICK_LENIENCY_MS, now);
+    if (held !== null) {
+      if (!weighed.some((change) => change.wakes !== null)) return 'withdraw';
+      // A held message is replaced for a change newer than it once that has gathered, not for one it had no room
+      // for; and at once when a change it knew of has come to wake the Machine Manager, or no longer does. One
+      // that another run of Tower wrote is replaced once, since how far it went is not known.
+      const ours = held.id === this.written?.id ? this.written : null;
+      if (ours !== null && wakingKey(weighed.filter((change) => change.id <= ours.upTo)) !== ours.waking) return 'write';
+      const newer = weighed.filter((change) => change.id > (ours?.upTo ?? 0)).map((change) => change.at);
+      return newer.length > 0 && gathered(Math.min(...newer)) ? 'write' : null;
+    }
+    // Gathered from when each was found, as every change was before: a Stuck item wakes only once it has held longer.
+    if (!weighed.some((change) => change.wakes !== null && gathered(change.at))) return null;
     const delivered = lastDeliveredWithKey(db, null, ATTENTION_MESSAGE_KEY);
-    return delivered === null || passed(delivered, ATTENTION_MESSAGE_SPACING_MS, now);
+    return delivered === null || passed(delivered, ATTENTION_MESSAGE_SPACING_MS, now) ? 'write' : null;
   }
 
   /** In the caller's transaction: replace the held message, and put the new one's id on the changes it names. */
   private write(db: Database.Database, rules: NotificationRules, waitingNow: () => WaitingNow): { id: string; items: number; left: number } | null {
     // The held one may have been delivered, or dismissed, while the rules were read.
     this.settle(db);
-    if (!this.isDue(db)) return null;
-    const changes = readUntold(db);
+    if (this.due(db) !== 'write') return null;
+    const untold = readUntold(db);
+    const weighed = weighChanges(untold, this.deps.waking, this.deps.now());
     const message = attentionMessage({
-      changes: changes.map(({ state, ...change }) => ({ ...change, waits: entryWaits(state), tracked: entryTracked(state) })),
+      changes: weighed.map(({ state, ...change }) => ({ ...change, waits: entryWaits(state), tracked: entryTracked(state) })),
       waiting: waitingNow(),
       rules,
       nameOf: this.deps.names(),
@@ -171,9 +206,20 @@ export class AttentionTeller {
       fromAgent: ATTENTION_CHANGES_SENDER,
     }, this.deps.now());
     nameInMessage(db, message.changeIds, row.id);
-    this.written = { id: row.id, upTo: changes.at(-1)?.id ?? 0 };
+    this.written = { id: row.id, upTo: untold.at(-1)?.id ?? 0, waking: wakingKey(weighed) };
     return { id: row.id, items: message.items, left: message.left };
   }
+}
+
+/** Which changes wake the receiver now, as one comparable string. */
+function wakingKey(weighed: readonly WeighedRow[]): string {
+  return weighed.filter((change) => change.wakes !== null).map((change) => change.id).join(',');
+}
+
+/** When the first of these changes that wakes the receiver was found; null with none. */
+function firstWakingAt(weighed: readonly WeighedRow[]): number | null {
+  const found = weighed.filter((change) => change.wakes !== null).map((change) => change.at);
+  return found.length === 0 ? null : Math.min(...found);
 }
 
 /** Tower's own: its database, the Machine Manager's directory and the inbox's drainer. */
@@ -181,6 +227,7 @@ export function towerAttentionTellerDeps(db: () => Database.Database, log: Atten
   return {
     db,
     now: () => Date.now(),
+    waking: MACHINE_MANAGER_WAKING,
     rules: () => readNotificationRules(machineManagerHome()),
     names: () => {
       const registered = getRegisteredWorkspaces();

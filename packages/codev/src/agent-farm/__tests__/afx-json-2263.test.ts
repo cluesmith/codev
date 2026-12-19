@@ -715,12 +715,20 @@ describe('afx inbox --json', () => {
 
   it("lists the Machine Manager's own mail, in no workspace", async () => {
     process.env.CODEV_MACHINE_MANAGER = '1';
-    tower([{ ...busyRow, workspacePath: null, toAgent: 'manager' }], undefined);
+    tower([{ ...busyRow, workspacePath: null, toAgent: 'manager' }], { ok: false, status: 400, error: "'workspace' is required." });
     await runAgentFarm(['inbox', '--json']);
     const json = printed();
     expect(requestMock).toHaveBeenCalledWith('/api/inbox?scope=machine');
     expect(json).toMatchObject({ workspace: null, heldForRelease: [], waitingForPeer: [], peerPaused: null });
     expect((json.waitingForLocalAgent as Record<string, unknown>[])[0]).toMatchObject({ to: 'manager', workspacePath: null });
+  });
+
+  it("shows Tower's messages waiting for a peer in the Machine Manager's inbox", async () => {
+    process.env.CODEV_MACHINE_MANAGER = '1';
+    tower([], { ok: true, status: 200, data: { paused: null, messages: [{ ...outboxMessage, fromAgent: null }] } });
+    await runAgentFarm(['inbox', '--json']);
+    expect(requestMock).toHaveBeenCalledWith('/api/peer/outbox?scope=machine');
+    expect(printed()).toMatchObject({ workspace: null, waitingForPeer: [{ id: outboxMessage.id, from: null }] });
   });
 
   it('prints { error } and exits 1 for a Tower older than the outbox: half a list is none', async () => {

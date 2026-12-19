@@ -377,7 +377,7 @@ export function resolveGrantTargets(
     if (purpose === 'revoke') return { ok: true, targets: null };
     return refuse(
       'INVALID_PARAMS',
-      `Name what the Tower may message. ${GRANTABLE}. Or let it read this Tower: --read (machine and agents), --read-decisions (decisions).`,
+      `Name what the Tower may message. ${GRANTABLE}. Or let it read this Tower: --read (machine, agents and quota shares), --read-decisions (decisions).`,
     );
   }
   if (input.all === true) return { ok: true, targets: [{ scope: 'all', workspacePath: null, architect: null }] };
@@ -425,7 +425,7 @@ export interface GrantDescription {
 
 /** What each read capability lets its subject read, for a person. */
 export const READ_CAPABILITY_WORDS: Readonly<Record<PeerReadCapability, string>> = {
-  read: 'machine and agents',
+  read: 'machine, agents and quota shares',
   'read-decisions': 'decisions',
 };
 

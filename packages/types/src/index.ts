@@ -301,6 +301,21 @@ export {
   type PeerReadRule,
 } from './peer-reads.js';
 
+// Issue #2452: the quota read.
+export {
+  PEER_READ_ACCOUNT_KEY_PATTERN,
+  PEER_READ_MAX_QUOTA_HARNESSES,
+  PEER_READ_MAX_QUOTA_ACCOUNTS,
+  PEER_READ_MAX_QUOTA_GROUPS,
+  PEER_READ_MAX_QUOTA_WINDOWS,
+  PEER_READ_QUOTA_STATES,
+  type PeerQuotaRead,
+  type PeerQuotaHarness,
+  type PeerQuotaAccount,
+  type PeerQuotaGroup,
+  type PeerQuotaWindow,
+} from './peer-reads.js';
+
 export {
   type CommandRequest,
   type CommandResult,
@@ -594,6 +609,8 @@ export {
   REMOTE_REASON_CODES,
   SEND_JSON_OUTCOMES,
   PEER_REACH_ANSWERS,
+  ALL_TOWERS_READ_OUTCOMES,
+  ALL_TOWERS_LOCAL_CODES,
   type AfxJsonError,
   type SendRefusalCode,
   type UnverifiedCause,
@@ -613,4 +630,9 @@ export {
   type InboxHeldJson,
   type InboxPeerJson,
   type InboxJson,
+  type AllTowersReadOutcome,
+  type AllTowersLocalCode,
+  type AllTowersReadCode,
+  type AllTowersTowerReadJson,
+  type AllTowersReadJson,
 } from './afx-json.js';

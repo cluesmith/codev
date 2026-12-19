@@ -28,6 +28,7 @@ import {
   listHeldOutbox,
   listRecords,
   listTowerNames,
+  QUOTA_WATCH_OUTBOX_WORKSPACE,
   readListing,
   type PeerOutboxRow,
   type PeerRecordRow,
@@ -52,13 +53,16 @@ export function peerNamer(db: Database.Database): PeerNamer {
 
 /**
  * The messages sent from this workspace that wait on this Tower for a peer, oldest first.
+ * Null selects Tower-level sends with no originating workspace.
  * The sending workspace is stored as the send gave it, so both sides are compared in their
  * canonical form, as the mailbox's own workspace paths are.
  */
-export function heldOutboxForWorkspace(db: Database.Database, workspacePath: string): PeerOutboxRow[] {
-  const target = normalizeWorkspacePath(workspacePath);
+export function heldOutboxForWorkspace(db: Database.Database, workspacePath: string | null): PeerOutboxRow[] {
+  const target = workspacePath === null ? null : normalizeWorkspacePath(workspacePath);
   const canonical = new Map<string, string>();
   return listHeldOutbox(db).filter((row) => {
+    if (row.fromWorkspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE) return target === null;
+    if (target === null) return false;
     let path = canonical.get(row.fromWorkspacePath);
     if (path === undefined) {
       path = normalizeWorkspacePath(row.fromWorkspacePath);
@@ -77,6 +81,7 @@ export function countWaitingForPeer(db: Database.Database, workspacePath: string
   const target = normalizeWorkspacePath(workspacePath);
   let total = 0;
   for (const { fromWorkspacePath, count } of countHeldOutboxBySender(db)) {
+    if (fromWorkspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE) continue;
     if (normalizeWorkspacePath(fromWorkspacePath) === target) total += count;
   }
   return total;

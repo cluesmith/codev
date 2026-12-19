@@ -3,6 +3,9 @@
  * for each item with what happened to it, how many items wait on the person now, and the person's
  * notification rules, quoted. Pure, but for a Stuck item's start, which is written in this computer's time.
  *
+ * Each line begins with a fixed word for its kind (Issue #2448, `wake.ts`): the kind that woke the receiver,
+ * or `ALSO` for one riding along. The waking lines come first.
+ *
  * Items' titles, agents' names and the rules are other people's words. Each is on its line here, behind a
  * number or a `> `, without control characters, so none can end the message or pass for part of it.
  */
@@ -13,6 +16,7 @@ import { oneLine } from '../../utils/one-line.js';
 import type { FirstCounts } from './compare.js';
 import { NOTIFICATION_RULES_FILE, type NotificationRules } from './rules.js';
 import { stuckDetail } from './snapshot.js';
+import { changedItemKey, RIDING_WORD, WAKING_WORDS, type WakingKind } from './wake.js';
 
 /** The most items one message names. */
 export const MAX_MESSAGE_ITEMS = 50;
@@ -30,8 +34,11 @@ const MAX_SHOWN_ID = 60;
 /** How many workspaces whose file cannot be read are named beside the count. */
 const MAX_UNREADABLE_NAMED = 3;
 
-/** An untold change, whether its item waits on the person now, and whether it is a request tracked now (Spec 2299). */
-export type UntoldChange = DbAttentionChange & { waits: boolean; tracked: boolean };
+/**
+ * An untold change, whether its item waits on the person now, whether it is a request tracked now (Spec 2299),
+ * and the kind it wakes the receiver as, or null when it rides along (Issue #2448).
+ */
+export type UntoldChange = DbAttentionChange & { waits: boolean; tracked: boolean; wakes: WakingKind | null };
 
 /** How many items and requests wait on the person now, over the running workspaces. */
 export interface WaitingNow {
@@ -62,6 +69,14 @@ export interface AttentionMessage {
 interface ChangedItem {
   latest: UntoldChange;
   changes: UntoldChange[];
+}
+
+/** The order waking lines come in, before every riding one. */
+const WAKING_ORDER: readonly WakingKind[] = ['stuck', 'waiting', 'words', 'answered'];
+
+/** The kind an item's line wakes the receiver as; null when all its changes ride. */
+function lineWakes({ changes }: ChangedItem): WakingKind | null {
+  return WAKING_ORDER.find((kind) => changes.some((change) => change.wakes === kind)) ?? null;
 }
 
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
@@ -107,6 +122,8 @@ function happened(change: UntoldChange): string {
       return detail === null ? 'answered' : `answered by ${detail}`;
     case 'ruled':
       return detail === null ? 'ruled' : `ruled \`${detail.replace(/`/g, "'")}\``;
+    case 'worded':
+      return detail === null ? "ruled in the person's own words" : `ruled in the person's own words, beginning \`${detail.replace(/`/g, "'")}\``;
     case 'replied':
       return 'the person replied';
     case 'tracked':
@@ -139,7 +156,7 @@ function happened(change: UntoldChange): string {
 function inOrder(changes: readonly UntoldChange[]): ChangedItem[] {
   const items = new Map<string, ChangedItem>();
   for (const change of changes) {
-    const key = JSON.stringify([change.workspace_path, change.kind, change.item_id]);
+    const key = changedItemKey(change);
     const item = items.get(key);
     if (item === undefined) items.set(key, { latest: change, changes: [change] });
     else {
@@ -147,10 +164,14 @@ function inOrder(changes: readonly UntoldChange[]): ChangedItem[] {
       item.latest = change;
     }
   }
-  // Stuck items, then what waits on the person, then the rest; in a group, the longest unchanged first.
-  const group = ({ latest, changes: own }: ChangedItem): number => {
-    if (latest.kind === 'stuck') return 0;
-    return latest.waits || own.some((change) => change.what === 'first' && firstCounts(change).waiting > 0) ? 1 : 2;
+  // What wakes the receiver, by kind; then, riding, Stuck items, what waits on the person, and the rest. In a
+  // group, the longest unchanged first.
+  const group = (item: ChangedItem): number => {
+    const wakes = lineWakes(item);
+    if (wakes !== null) return WAKING_ORDER.indexOf(wakes);
+    const { latest, changes: own } = item;
+    if (latest.kind === 'stuck') return WAKING_ORDER.length;
+    return WAKING_ORDER.length + (latest.waits || own.some((change) => change.what === 'first' && firstCounts(change).waiting > 0) ? 1 : 2);
   };
   return [...items.values()].sort((a, b) => group(a) - group(b) || a.latest.id - b.latest.id);
 }
@@ -165,16 +186,19 @@ function described(change: UntoldChange): string {
   return `${change.item_kind === null || change.item_kind === 'unknown' ? 'item' : change.item_kind} ${id}`;
 }
 
-function itemLine(n: number, { latest, changes }: ChangedItem, workspace: string): string {
+function itemLine(n: number, item: ChangedItem, workspace: string): string {
+  const { latest, changes } = item;
   const told = changes.slice(-MAX_LINE_CHANGES).map(happened);
   const before = changes.length - told.length;
   const history = [...(before === 0 ? [] : [plural(before, 'earlier change')]), ...told].join(', then ');
+  const wakes = lineWakes(item);
+  const word = wakes === null ? RIDING_WORD : WAKING_WORDS[wakes];
   // The workspace's own line is about its whole list, so there is no item to name by a code.
   if (latest.kind === 'workspace') {
-    const head = `${n}. ${workspace}`;
+    const head = `${n}. ${word} ${workspace}`;
     return head + cutToBytes(` · ${history}`, MAX_LINE_BYTES - bytes(head));
   }
-  const head = `${n}. [${attentionItemCode(latest.workspace_path, latest.item_id)}] ${workspace}`;
+  const head = `${n}. ${word} [${attentionItemCode(latest.workspace_path, latest.item_id)}] ${workspace}`;
   // A Stuck item (Spec 2294) is named by its terminal, and what happened says why.
   if (latest.kind === 'stuck') {
     const since = sinceTime(stuckDetail(latest.detail).since, latest.at);
