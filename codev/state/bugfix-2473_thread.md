@@ -22,3 +22,7 @@
 
 - Opened #2474. The configured lanes found no required code changes: Codex requested evidence from the final-head browser and Windows workflows; Claude commented with the same verification condition, plus non-blocking polling and documentation notes. The local pass is not Windows proof. Dispatch both on the PR gate head and leave approval pending until the relevant checks are green.
 - The no-mail check immediately after Tower records the clearing only excludes an already-written notice. The browser's positive check is that the clearing arrives as ALSO with a WAITING decision; the unit suite separately covers riding changes in isolation.
+
+## Final verification and approval
+
+- Dashboard E2E run 50393653939 and Windows full suites run 50393658361 passed on gate head 60128db01. The PR links both runs. The architect relayed explicit human approval on December 19; merge remains subject to Porch naming the final head and the PR check clearing it.
