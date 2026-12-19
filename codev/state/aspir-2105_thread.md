@@ -246,3 +246,18 @@ then a teardown that leaves no process, socket or directory.
   build green; `skill-refresh`, `issue-2451-all-towers`, `afx-json-2263` and `spec-2105-sender`
   pass. The dashboard run dispatched on the earlier head was cancelled and dispatched again on the
   new head.
+
+## 2026-12-19: PR 2470 integration on the new machine
+
+Fast-forwarded the copied worktree to GitHub's 57e121840 and merged origin/main
+without rebasing. Resolved the five conflicts by keeping #2105's validated
+machine-scope query and older-Tower diagnostics, retaining main's quota-watch
+mail alongside Manager mail in the machine outbox, and keeping both out of
+workspace views. Added coverage with both kinds queued together. Verified all
+four afx skill copies match and regenerated the shipped-skill hashes.
+
+The old Dashboard run failed in two Spec 2296 notification tests. Its artifacts
+show a stale stuck-notice expectation and a batched notice matching the wrong
+request code. The architect identified these as main's #2473, fixed separately
+by PR #2474. No notification test edits are included here. No gate was approved
+and no PR was merged.

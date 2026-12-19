@@ -828,15 +828,20 @@ describe("Issue #2105: the Machine Manager's mail waiting here for a peer", () =
     vi.unstubAllEnvs();
   });
 
-  it('GET /api/peer/outbox?scope=machine lists its own and nothing else; no workspace lists it', async () => {
+  it('GET /api/peer/outbox?scope=machine lists Manager and quota-watch mail; no workspace lists either', async () => {
     const its = fromManagerForDevvm();
+    const alarm = forDevvm(store.QUOTA_WATCH_OUTBOX_WORKSPACE);
     const mine = forDevvm(WS);
     forDevvm('unknown');
 
     const machine = await call('GET', '/api/peer/outbox?scope=machine');
     expect(machine.status).toBe(200);
     const listed = machine.body.messages as Array<Record<string, unknown>>;
-    expect(listed.map((m) => [m.id, m.fromAgent, m.to])).toEqual([[its.messageId, 'manager', 'afx://devvm/manager']]);
+    expect(listed).toHaveLength(2);
+    expect(listed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: its.messageId, fromAgent: 'manager', to: 'afx://devvm/manager' }),
+      expect.objectContaining({ id: alarm.messageId, fromAgent: null, workspacePath: store.QUOTA_WATCH_OUTBOX_WORKSPACE }),
+    ]));
     expect(JSON.stringify(machine.body)).not.toContain(BODY);
 
     const unknown = (await call('GET', '/api/peer/outbox?workspace=unknown')).body.messages as Array<{ id: string }>;
