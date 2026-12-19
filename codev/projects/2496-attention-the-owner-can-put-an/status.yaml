@@ -35,7 +35,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:56:06.653Z'
-updated_at: '2026-12-19T23:46:11.969Z'
+updated_at: '2026-12-19T23:46:55.996Z'
 context_refreshes:
   - boundary: plan-phase:tower
     offered_at: '2026-12-19T22:55:41.416Z'
@@ -45,3 +45,4 @@ context_refreshes:
     acknowledged_at: '2026-12-19T23:26:51.053Z'
   - boundary: plan-phase:manager
     offered_at: '2026-12-19T23:46:11.928Z'
+    acknowledged_at: '2026-12-19T23:46:55.968Z'
