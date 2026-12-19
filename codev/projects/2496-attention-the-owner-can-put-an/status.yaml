@@ -1,0 +1,17 @@
+id: '2496'
+title: attention-the-owner-can-put-an
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-19T21:56:06.653Z'
+updated_at: '2026-12-19T21:56:06.693Z'
