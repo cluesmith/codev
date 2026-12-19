@@ -147,6 +147,7 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'workspace-stopped': 409,
   'request-done': 409,
   'followup-ended': 409,
+  'item-unsettled': 409,
   'structure-changed': 422,
   'image-too-large': 413,
   'not-an-image': 415,

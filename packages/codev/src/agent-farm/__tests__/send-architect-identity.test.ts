@@ -262,7 +262,7 @@ describe('Spec 1313 — migration + self-heal source guards', () => {
     // a Codex agent's remembered record at v36, and Issue #2105 the coordinator's Machine Manager
     // grant at v37);
     // v16, v17 and v18 must all be registered under it.
-    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 38');
+    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 39');
     expect(dbSrc).toContain('Migration v16');
     expect(dbSrc).toContain('Migration v17');
     expect(dbSrc).toContain('Migration v18');

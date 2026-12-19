@@ -22,6 +22,7 @@ import { listingScope } from '../peer/peer-list.js';
 
 const STEP = 38;
 const logOf = (n: number) => `[info] Gave the account's coordinator the Machine Manager beside every architect: ${n} grant(s) (Issue #2105)`;
+const V39_LOG = '[info] Added the attention_item_ice table (Spec 2496)';
 
 const T0 = Date.UTC(2026, 9, 1, 9, 0, 0, 0);
 const MIN = 60 * 1000;
@@ -126,7 +127,7 @@ afterEach(() => {
 
 describe('Issue #2105 — migration v38 (the coordinator reaches the Machine Manager)', () => {
   it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 1);
   });
 
   it('a role grant to every architect, delivered: one manager twin with its mode, registration and times', () => {
@@ -136,7 +137,7 @@ describe('Issue #2105 — migration v38 (the coordinator reaches the Machine Man
     const other = everythingElse();
     migrate();
 
-    expect(logs).toEqual([logOf(1)]);
+    expect(logs).toEqual([logOf(1), V39_LOG]);
     expect(managerRows()).toEqual([twin('deliver', REG, T0, T0 + MIN)]);
     expect(withoutManager(rows())).toEqual(before);
     expect(everythingElse()).toEqual(other);
@@ -154,7 +155,7 @@ describe('Issue #2105 — migration v38 (the coordinator reaches the Machine Man
     buildV37();
     put({ scope: 'all', mode: 'hold', created_at: T0 + MIN, updated_at: T0 + 2 * MIN });
     migrate();
-    expect(logs).toEqual([logOf(1)]);
+    expect(logs).toEqual([logOf(1), V39_LOG]);
     expect(managerRows()).toEqual([twin('hold', REG, T0 + MIN, T0 + 2 * MIN)]);
   });
 
@@ -164,7 +165,7 @@ describe('Issue #2105 — migration v38 (the coordinator reaches the Machine Man
     put({ scope: 'all', mode: 'hold', created_at: T0, updated_at: T0 + 2 * MIN });
     const before = rows();
     migrate();
-    expect(logs).toEqual([logOf(1)]);
+    expect(logs).toEqual([logOf(1), V39_LOG]);
     expect(managerRows()).toEqual([twin('hold', REG, T0, T0 + 3 * MIN)]);
     expect(withoutManager(rows())).toEqual(before);
   });
@@ -183,7 +184,7 @@ describe('Issue #2105 — migration v38 (the coordinator reaches the Machine Man
     put({ scope: 'manager', mode: 'hold', created_at: T0 - MIN, updated_at: T0 - MIN });
     const before = rows();
     migrate();
-    expect(logs).toEqual([logOf(0)]);
+    expect(logs).toEqual([logOf(0), V39_LOG]);
     expect(rows()).toEqual(before);
   });
 
@@ -207,7 +208,7 @@ describe('Issue #2105 — migration v38 (the coordinator reaches the Machine Man
       const before = rows();
       const other = everythingElse();
       migrate();
-      expect(logs).toEqual([logOf(0)]);
+      expect(logs).toEqual([logOf(0), V39_LOG]);
       expect(rows()).toEqual(before);
       expect(everythingElse()).toEqual(other);
     });

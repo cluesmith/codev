@@ -15,8 +15,9 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 const STEP = 36;
 const STEP_LOG = '[info] Added the conversation_record table (Spec 2410)';
 const V38_LOG = '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)';
+const V39_LOG = '[info] Added the attention_item_ice table (Spec 2496)';
 const NEXT_LOG = '[info] Added the Attention follow-up tables (Spec 2462)';
-const NEXT_TABLES = ['attention_followup', 'attention_followup_post'];
+const NEXT_TABLES = ['attention_followup', 'attention_followup_post', 'attention_item_ice'];
 const TABLE = 'conversation_record';
 
 let dir: string;
@@ -60,7 +61,7 @@ afterEach(() => {
 
 describe('Spec 2410 — migration v36 (conversation_record)', () => {
   it('precedes v37 (Spec 2462) and v38 (Issue #2105)', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 2);
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 3);
   });
 
   it('walks a v35 database to v36: it adds the one table empty and touches no other', () => {
@@ -68,8 +69,8 @@ describe('Spec 2410 — migration v36 (conversation_record)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG, NEXT_LOG, V38_LOG]);
-    expect(markers()).toEqual(Array.from({ length: STEP + 2 }, (_, i) => i + 1));
+    expect(logs).toEqual([STEP_LOG, NEXT_LOG, V38_LOG, V39_LOG]);
+    expect(markers()).toEqual(Array.from({ length: STEP + 3 }, (_, i) => i + 1));
     expect(tableNames()).toEqual([...before, TABLE, ...NEXT_TABLES].sort());
     expect(db.prepare(`SELECT COUNT(*) AS n FROM ${TABLE}`).get()).toEqual({ n: 0 });
     expect(db.prepare('SELECT id, pid, shellper_pid, shellper_start_time FROM terminal_sessions').all())

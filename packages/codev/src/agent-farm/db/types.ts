@@ -355,6 +355,22 @@ export interface DbAttentionItemRuling {
   lifted_at: number | null;
 }
 
+/** Spec 2496: how a time on ice ended. */
+export type IceEndedBy = 'owner' | 'date' | 'answered' | 'closed';
+
+/** Spec 2496: one time on ice of one stay of an item. See ATTENTION_ICE_SCHEMA. */
+export interface DbAttentionItemIce {
+  id: number;
+  /** The stay: `attention_item.id`. */
+  item: number;
+  /** Epoch ms. */
+  since: number;
+  /** Epoch ms when it comes back by itself; null: until the owner says. */
+  until: number | null;
+  ended_at: number | null;
+  ended_by: IceEndedBy | null;
+}
+
 /** Spec 2303: a removed workspace whose Attention log was kept. */
 export interface DbAttentionRemovedWorkspace {
   /** The kept rows' key is `removed:<id>`. */
