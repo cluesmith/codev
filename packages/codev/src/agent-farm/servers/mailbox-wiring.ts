@@ -89,8 +89,9 @@ export { formatOwnerNoticeBody } from './held-words.js';
  * output within this window: that distinguishes a genuinely broken/unknown classifier on
  * a LIVE, producing app (worth alarming) from a dormant unknown session (still visible in
  * `afx inbox`, but no loud alarm). Not asked of a recognized app whose screen has shown no input
- * box throughout (Issue #2214): that app is idle by nature. Sized well above the streak's own duration
- * (threshold × backstop interval ≈ 15s) so an actively-failing app comfortably qualifies.
+ * box throughout (Issue #2214): that app is idle by nature. Measured back from the crossing, which comes
+ * once the run has lasted the mark (Issue #2505: at least `LIVENESS_MIN_MS`), so it asks whether the app
+ * is producing then; an actively-failing app comfortably qualifies.
  */
 const LIVENESS_RECENT_OUTPUT_MS = 30_000;
 
