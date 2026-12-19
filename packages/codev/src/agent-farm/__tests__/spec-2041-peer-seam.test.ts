@@ -1,14 +1,15 @@
 /**
  * Spec 2041: the Machine Manager at the seams between Towers. `afx://<tower>/manager` is an
- * address (the parser and the reservation land in this project), but mail between Towers does
- * not reach a Machine Manager in this version. So:
+ * address (the parser and the reservation land in this project). Issue #2105 lets mail between
+ * Towers reach it, one seam at a time:
  *
- * - outbound, the sender refuses another Tower's Machine Manager as text (check 0), before any
- *   state is read, any name is looked up or anything is stored, and hands this Tower's own
- *   back as the local address it is;
- * - inbound, a payload addressed to a Machine Manager is refused `not-addressable`, and is never
- *   read as a builder or shell id;
- * - a grant cannot name the Machine Manager, and says why.
+ * - outbound, another Tower's Machine Manager is an address the sender queues like any other
+ *   (Issue #2105; who may write to it is `spec-2105-sender.test.ts`'s), and this Tower's own is
+ *   handed back as the local address it is;
+ * - inbound, a payload addressed to a Machine Manager is read as one, looked up at step 13 as the
+ *   Machine Manager, and never read as a builder or shell id (Issue #2105; its delivery is
+ *   `spec-2105-receiver.test.ts`'s);
+ * - a grant names the Machine Manager by its own scope, `manager` (Issue #2105).
  */
 
 import { describe, it, expect } from 'vitest';
@@ -19,7 +20,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { readMessagePayload, isMachineManagerWireAddress } from '../peer/contract.js';
 import { resolveGrantTargets } from '../peer/grants.js';
 import { createReceiver, type ReceiverDeps } from '../peer/receiver.js';
-import { Sender, machineManagerNotDeliverableMessage, type PeerSendRequest } from '../peer/sender.js';
+import { Sender, type PeerSendRequest } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
@@ -72,25 +73,12 @@ describe('outbound: the sender', () => {
     return { db, calls, send };
   }
 
-  it('refuses another Tower\'s Machine Manager as not yet deliverable, before any lookup, storing nothing', async () => {
+  it('queues a message for another Tower\'s Machine Manager as for any address there (Issue #2105)', async () => {
     const { db, calls, send } = sender();
-    const result = await send({ kind: 'machine-manager', tower: 'devvm' });
-    expect(result).toEqual({
-      outcome: 'refused',
-      by: 'this-tower',
-      reason: 'address',
-      message: machineManagerNotDeliverableMessage('devvm'),
-      detail: null,
-      retryAfterSec: null,
-      messageId: null,
-      peer: null,
-    });
-    expect(machineManagerNotDeliverableMessage('devvm')).toBe(
-      'The Machine Manager on devvm (afx://devvm/manager) cannot be reached from another Tower yet: ' +
-        "messages between Towers reach architects and builders only. This Tower's own Machine Manager is `manager`.",
-    );
-    expect(calls).toEqual({ resolved: [], queued: 0 });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM peer_outbox').get()).toEqual({ n: 0 });
+    await expect(send({ kind: 'machine-manager', tower: 'devvm' })).rejects.toThrow();
+    // It reached the outbox, stored for afx://devvm/manager.
+    expect(calls).toEqual({ resolved: ['devvm'], queued: 1 });
+    expect(db.prepare('SELECT to_address FROM peer_outbox').all()).toEqual([{ to_address: 'afx://devvm/manager' }]);
   });
 
   it('hands this Tower\'s own Machine Manager back as the local address it is', async () => {
@@ -108,9 +96,9 @@ describe('outbound: the sender', () => {
 });
 
 describe('inbound: the payload and the receiver', () => {
-  it('a payload addressed to a Machine Manager is refused not-addressable, not malformed', () => {
+  it('a payload addressed to a Machine Manager is read as one (Issue #2105)', () => {
     const read = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, body: 'hi' }), T0);
-    expect(read).toEqual({ ok: false, reason: 'not-addressable' });
+    expect(read).toEqual({ ok: true, payload: { sentAt: T0, to: { kind: 'machine-manager' }, from: null, body: 'hi' } });
   });
 
   it('the step-12 checks still come first: an expired or malformed one is refused as that', () => {
@@ -132,7 +120,7 @@ describe('inbound: the payload and the receiver', () => {
     expect(withWorkspace).toEqual({ ok: false, reason: 'malformed' });
   });
 
-  it('the receiver answers refused not-addressable, never looks for a recipient, and stores nothing', async () => {
+  it('the receiver looks for the Machine Manager itself, never an id, and a Tower with none stores nothing', async () => {
     const db = new Database(':memory:');
     db.exec(GLOBAL_SCHEMA);
     setSwitch(db, 'on', T0 - 1000);
@@ -145,7 +133,7 @@ describe('inbound: the payload and the receiver', () => {
       limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
       resolveRecipient: (address) => {
         lookups.push(address);
-        return { found: false, reason: 'no-such-agent' };
+        return { found: false, reason: 'no-such-agent', detail: 'this Tower runs no Machine Manager' };
       },
       reads: NO_READS,
       discoverable: () => [],
@@ -173,8 +161,13 @@ describe('inbound: the payload and the receiver', () => {
 
     const encoded = await createReceiver(deps)(request);
     expect(encoded.status).toBe(200);
-    expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toMatchObject({ outcome: 'refused', reason: 'not-addressable' });
-    expect(lookups).toEqual([]);
+    expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
+      v: 1,
+      outcome: 'refused',
+      reason: 'no-such-agent',
+      detail: 'this Tower runs no Machine Manager',
+    });
+    expect(lookups).toEqual([{ kind: 'machine-manager' }]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
   });
 });
@@ -182,11 +175,12 @@ describe('inbound: the payload and the receiver', () => {
 describe('grants', () => {
   const world = { registered: [{ workspacePath: '/work/codev', explicitName: null }], running: ['/work/codev'], architectsOf: () => ['main'] };
 
-  it('a grant naming the Machine Manager is refused as not grantable, saying why', () => {
+  it("a grant naming the Machine Manager is a grant of its own scope (Issue #2105 lifts Spec 2041's refusal)", () => {
     for (const purpose of ['grant', 'revoke'] as const) {
-      const result = resolveGrantTargets({ addresses: ['manager'] }, world, purpose);
-      expect(result).toMatchObject({ ok: false, code: 'NOT_GRANTABLE' });
-      if (!result.ok) expect(result.message).toMatch(/^'manager' is this Tower's Machine Manager, which messages from another Tower do not reach yet\./);
+      expect(resolveGrantTargets({ addresses: ['manager'] }, world, purpose)).toEqual({
+        ok: true,
+        targets: [{ scope: 'manager', workspacePath: null, architect: null }],
+      });
     }
   });
 

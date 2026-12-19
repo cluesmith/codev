@@ -24,6 +24,7 @@ import { outboxHoldReason, readPeerMarks, type Outbox, type PeerMark } from './o
 import {
   countHeldOutboxBySender,
   getOutboxMany,
+  isMachineManagerOutboxRow,
   listCoordinatorChanges,
   listHeldOutbox,
   listRecords,
@@ -55,13 +56,14 @@ export function peerNamer(db: Database.Database): PeerNamer {
  * The messages sent from this workspace that wait on this Tower for a peer, oldest first.
  * Null selects Tower-level sends with no originating workspace.
  * The sending workspace is stored as the send gave it, so both sides are compared in their
- * canonical form, as the mailbox's own workspace paths are.
+ * canonical form, as the mailbox's own workspace paths are. The Machine Manager's are no
+ * workspace's.
  */
 export function heldOutboxForWorkspace(db: Database.Database, workspacePath: string | null): PeerOutboxRow[] {
   const target = workspacePath === null ? null : normalizeWorkspacePath(workspacePath);
   const canonical = new Map<string, string>();
   return listHeldOutbox(db).filter((row) => {
-    if (row.fromWorkspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE) return target === null;
+    if (isMachineManagerOutboxRow(row) || row.fromWorkspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE) return target === null;
     if (target === null) return false;
     let path = canonical.get(row.fromWorkspacePath);
     if (path === undefined) {

@@ -252,7 +252,7 @@ async function run(command: (deps: PeerDeps) => Promise<void>): Promise<{ printe
  */
 function harnessSentence(remoteMessaging: 'on' | 'off' = 'off'): string {
   const sentence =
-    'Your account has no coordinator yet. One named later may message every architect here and read this Tower: by connecting to Codev Cloud. ' +
+    'Your account has no coordinator yet. One named later may message every architect and the Machine Manager here and read this Tower: by connecting to Codev Cloud. ' +
     'To turn it off for this machine: afx peer coordinator deny';
   return remoteMessaging === 'on'
     ? sentence
@@ -627,7 +627,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     // What the grant itself did; the bundle it stored first changed nothing the role may do.
     expect(granted.printed[0]).toBe("[ok] The account's coordinator may message codev:architect:local on this Tower. Messages are held for release.");
     expect(roleGrantRows()).toEqual(expect.arrayContaining([...BUNDLE_ROWS, ['mail', 'architect', 'hold', FETCHED_FOR]]));
-    expect(roleGrantRows()).toHaveLength(4);
+    expect(roleGrantRows()).toHaveLength(5);
   });
 
   it('reads the words of the command line: with --coordinator, an address first, or a Tower beside it refused', async () => {
@@ -740,9 +740,12 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
   it('names the Tower last seen holding the role beside each role grant, by its name now (phase 3)', async () => {
     listCoordinator(MBP);
     await run((d) => peerGrant({ ...ROLE, architects: true, ...HUMAN }, d));
-    expect((await run((d) => peerGrants({}, d))).printed).toContain("the account's coordinator  every architect  deliver");
+    // The bundle was stored first (Spec 2402), so the column is as wide as its widest recipient,
+    // the Machine Manager's (Issue #2105).
+    const everyArchitect = 'every architect'.padEnd('manager (the Machine Manager)'.length);
+    expect((await run((d) => peerGrants({}, d))).printed).toContain(`the account's coordinator  ${everyArchitect}  deliver`);
     observeCoordinator(harness.db, { holder: { towerId: MBP, slug: 'old-mbp-name' }, at: T0 + 2, source: 'statement' }, FETCHED_FOR);
-    expect((await run((d) => peerGrants({}, d))).printed).toContain("the account's coordinator, now mbp  every architect  deliver");
+    expect((await run((d) => peerGrants({}, d))).printed).toContain(`the account's coordinator, now mbp  ${everyArchitect}  deliver`);
     // Under another registration, nothing is remembered.
     harness.cloud.registration = REGISTERED_AGAIN;
     expect((await run((d) => peerGrants({}, d))).printed.join('\n')).not.toContain(', now mbp');
@@ -816,7 +819,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     expect(rebound.error).toBeNull();
     // Spec 2402: the role has the default under the new registration, so the bundle is stored
     // first, rebinding the mail grant with it.
-    expect(store.listGrants(harness.db).map((g) => g.registration)).toEqual([REGISTERED_AGAIN, REGISTERED_AGAIN, REGISTERED_AGAIN]);
+    expect(store.listGrants(harness.db).map((g) => g.registration)).toEqual([REGISTERED_AGAIN, REGISTERED_AGAIN, REGISTERED_AGAIN, REGISTERED_AGAIN]);
     // The rebind's withdrawal took it: held for release, for a human to decide.
     expect(mailbox.getById(harness.db, stored.row.id)).toMatchObject({ status: 'held', release_hold: 1 });
     expect(receiver.remoteMailAllowed(harness.db, world, REGISTERED_AGAIN, mailbox.getById(harness.db, stored.row.id)!)).toBe(false);
@@ -923,13 +926,13 @@ describe('afx peer revoke with a subject and capabilities (Spec 2125)', () => {
       error: null,
       printed: ["[ok] The account's coordinator may no longer read machine, agents and quota shares on this Tower."],
     });
-    expect(store.listGrants(harness.db, { towerId: null, coordinator: true }).map((g) => g.capability)).toEqual(['mail', 'read-decisions']);
+    expect(store.listGrants(harness.db, { towerId: null, coordinator: true }).map((g) => g.capability)).toEqual(['mail', 'mail', 'read-decisions']);
     expect(store.listGrants(harness.db, MBP)).toHaveLength(2);
   });
 
   it('removes every grant of the role when nothing is named, and leaves the Towers\' grants', async () => {
     expect((await run((d) => peerRevoke({ ...ROLE }, d))).printed).toEqual([
-      "[ok] Removed all 3 grants for the account's coordinator: it may no longer message or read this Tower.",
+      "[ok] Removed all 4 grants for the account's coordinator: it may no longer message or read this Tower.",
     ]);
     expect(store.listGrants(harness.db, { towerId: null, coordinator: true })).toEqual([]);
     expect(store.listGrants(harness.db, MBP)).toHaveLength(2);
@@ -949,6 +952,15 @@ describe('afx peer revoke with a subject and capabilities (Spec 2125)', () => {
     expect(store.listGrants(harness.db, MBP)).toMatchObject([{ capability: 'mail', scope: 'all' }]);
     expect((await run((d) => peerRevoke({ ...ROLE, architects: true }, d))).printed).toEqual([
       "[ok] The account's coordinator may no longer message every architect on this Tower.",
+    ]);
+    expect(store.listGrants(harness.db, { towerId: null, coordinator: true }).map((g) => [g.capability, g.scope])).toEqual([
+      ['mail', 'manager'],
+      ['read', null],
+      ['read-decisions', null],
+    ]);
+    // Issue #2105: the Machine Manager is named apart, and goes alone.
+    expect((await run((d) => peerRevoke({ ...ROLE, addresses: ['manager'] }, d))).printed).toEqual([
+      "[ok] The account's coordinator may no longer message manager (the Machine Manager) on this Tower.",
     ]);
     expect(store.listGrants(harness.db, { towerId: null, coordinator: true }).map((g) => g.capability)).toEqual(['read', 'read-decisions']);
     expect((await run((d) => peerRevoke({ ...ROLE, addresses: ['codev:architect:local'] }, d))).error).toBe(
@@ -1516,12 +1528,13 @@ function roleGrantRows(): Array<[string, string | null, string | null, string | 
 
 const BUNDLE_ROWS = [
   ['mail', 'every-architect', 'deliver', FETCHED_FOR],
+  ['mail', 'manager', 'deliver', FETCHED_FOR],
   ['read', null, null, FETCHED_FOR],
   ['read-decisions', null, null, FETCHED_FOR],
 ];
 
 /** What the rule gives the role while nobody answered (Spec 2402): the bundle, by connecting. */
-const DEFAULT_MAY = 'may message every architect here and read this Tower';
+const DEFAULT_MAY = 'may message every architect and the Machine Manager here and read this Tower';
 const SWITCH_OFF_NOTE =
   'Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this';
 const TURN_OFF = 'To turn it off for this machine: afx peer coordinator deny';
@@ -1717,7 +1730,7 @@ describe('afx peer coordinator allow: a person turns it back on (Spec 2402)', ()
       harness.deps.io = at;
       const declined = await run((d) => peerCoordinatorAllow({}, d));
       expect(at.written(), JSON.stringify(typed)).toContain(
-        "Turn the account's coordinator back on here? It may then message every architect here and read this Tower, your answers on the Attention page and each harness's quota shares included. [y/N]",
+        "Turn the account's coordinator back on here? It may then message every architect and the Machine Manager here and read this Tower, your answers on the Attention page and each harness's quota shares included. [y/N]",
       );
       expect(declined.printed, JSON.stringify(typed)).toEqual(['[info] Nothing was changed.']);
       expect(declined.error).toBeNull();
@@ -1751,7 +1764,7 @@ describe('afx peer coordinator allow: a person turns it back on (Spec 2402)', ()
     expect(roleGrantRows()).toEqual(
       expect.arrayContaining([...BUNDLE_ROWS, ['mail', 'architect', 'hold', FETCHED_FOR]]),
     );
-    expect(roleGrantRows()).toHaveLength(4);
+    expect(roleGrantRows()).toHaveLength(5);
   });
 
   it('with the switch on, no still-refused line', async () => {
@@ -1791,14 +1804,14 @@ describe('afx peer coordinator deny: anyone turns it off for this machine (Spec 
     setSwitch(harness.db, 'on', T0);
     harness.deps.io = offTerminal();
     await run((d) => peerCoordinatorAllow(HUMAN, d));
-    expect(roleGrantRows()).toHaveLength(3);
+    expect(roleGrantRows()).toHaveLength(4);
   }
   const DENIED_LINE = `[ok] The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on ${NOW_TEXT}. ${UNDO}`;
 
   it('no terminal and no flag: every grant of the role removed, the no recorded, the undo command said', async () => {
     await allowFirst();
     harness.deps.io = offTerminal();
-    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([DENIED_LINE, '[info] Its 3 grants here were removed.']);
+    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([DENIED_LINE, '[info] Its 4 grants here were removed.']);
     expect(roleGrantRows()).toEqual([]);
     expect(store.readCoordinatorAnswer(harness.db)).toMatchObject({ answer: 'deny', registration: FETCHED_FOR });
     // A no leaves the switch as it was: other Towers' grants may need it.
@@ -1932,10 +1945,10 @@ describe('POST /api/peer/coordinator (Spec 2125)', () => {
     });
     expect(Object.keys(allowed.body)).not.toContain('recorded');
     expect(Object.keys(allowed.body)).not.toContain('switchChanged');
-    expect((allowed.body.changes as unknown[]).length).toBe(3);
+    expect((allowed.body.changes as unknown[]).length).toBe(4);
     const denied = await harness.raw('POST', '/api/peer/coordinator', { answer: 'deny', registration: ANSWERED_UNDER });
     expect(denied.body).toMatchObject({ answer: 'deny', coordinator: { access: { why: 'denied' } } });
-    expect((denied.body.removed as unknown[]).length).toBe(3);
-    expect(harness.logged).toContain("INFO Peer: the account's coordinator was turned off here; 3 grant(s) removed");
+    expect((denied.body.removed as unknown[]).length).toBe(4);
+    expect(harness.logged).toContain("INFO Peer: the account's coordinator was turned off here; 4 grant(s) removed");
   });
 });

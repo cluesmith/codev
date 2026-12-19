@@ -8,6 +8,10 @@
  * 13. The recipient, its workspace running or not. 14. A grant (hold wins).   15. This Tower's limits.
  * 16. Persist, then one gate attempt as a local send makes, answered within the deadline.
  *
+ * The recipient may be this Tower's Machine Manager (Issue #2105): found unless the Tower runs
+ * none or it is off, admitted only by a `manager` grant, and its mail is machine scope. While it
+ * is not running its mail is held, and the answer's `detail` says why, as a local send is told.
+ *
  * The deadline is the contract's: R answers within 5 seconds of receiving the body and never
  * makes C wait past it. An attempt that has not finished by then is answered with the
  * message's state at that moment (`held`, `busy` while it waits or writes) and runs on.
@@ -37,10 +41,10 @@
  */
 
 import type Database from 'better-sqlite3';
-import { PEER_COORDINATOR_ROLE, type AgentAddress, type PeerStatement, type PeerWireAddress, type PeerWireSenderAddress } from '@cluesmith/codev-types';
-import { formatAddress, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { PEER_COORDINATOR_ROLE, type AgentAddress, type PeerStatement, type PeerWireRecipient, type PeerWireSender } from '@cluesmith/codev-types';
+import { formatAddress, MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { PeerRequestHandler, VerifiedPeerRequest } from '../lib/tunnel-client.js';
-import { enqueueRemote, holdForRelease, listHeldRemote, readRemoteSender } from '../db/mailbox.js';
+import { enqueueRemote, holdForRelease, listHeldRemote, readRemoteSender, type MailScope } from '../db/mailbox.js';
 import type { DbMailbox } from '../db/types.js';
 import { formatRemoteMessage, normalizeRemoteFrameBody, remoteReplyRoute, type RemoteOrigin } from '../utils/message-format.js';
 import {
@@ -55,22 +59,63 @@ import {
 import { describeCoordinatorChange, notCoordinatorDetail, observeCoordinator } from './coordinator.js';
 import { settlesWithin } from './deadline.js';
 import { answerQuery, QueryLimit, type DiscoveryAnswer, type DiscoveryWorkspace, type ReadAnswer } from './discovery.js';
-import { admittingSubject, grantsConsideredFor, grantsFor, matchGrant, type GrantRecipient, type GrantWorld } from './grants.js';
+import {
+  admittingSubject,
+  grantsConsideredFor,
+  grantsFor,
+  MACHINE_MANAGER_RECIPIENT,
+  matchGrant,
+  type GrantRecipient,
+  type GrantWorld,
+  type MachineManagerGrantRecipient,
+  type WorkspaceGrantRecipient,
+} from './grants.js';
 import type { PeerReadSources } from './reads.js';
 import { recordInbound, recordUnanswered, type InboundFacts } from './records.js';
 import { countUndeliveredAccepted, currentAnswer, duplicateAnswer, getAccepted, type PeerAcceptedRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 
 /** Where an arriving message's address points on this Tower (step 13). */
-export type RecipientLookup =
-  | {
-      found: true;
-      recipient: GrantRecipient;
-      /** Whether its workspace is running now; mail for an agent of one that is not is held (#2034). */
-      workspaceRunning: boolean;
-    }
-  /** `no-such-agent`: nothing answers to it; `not-addressable`: a shell, which is never a recipient. */
-  | { found: false; reason: 'no-such-agent' | 'not-addressable' };
+export type RecipientLookup = WorkspaceRecipientFound | MachineManagerFound | RecipientNotFound;
+
+/** An agent of one of this Tower's workspaces. */
+export interface WorkspaceRecipientFound {
+  found: true;
+  recipient: WorkspaceGrantRecipient;
+  /** Whether its workspace is running now; mail for an agent of one that is not is held (#2034). */
+  workspaceRunning: boolean;
+}
+
+/**
+ * This Tower's Machine Manager (Issue #2105): it runs one, and it is not off. Found whether or not
+ * it is running; mail to one that is not is held until it can take it.
+ */
+export interface MachineManagerFound {
+  found: true;
+  recipient: MachineManagerGrantRecipient;
+  /** Whether it has a live terminal now. */
+  live: boolean;
+  /**
+   * Why it cannot take mail now, in words for a person (`machineManagerHoldNote`), read when it is
+   * asked; `null` while it is running.
+   */
+  holdNote(): string | null;
+}
+
+/**
+ * `no-such-agent`: nothing answers to it, or the Machine Manager is absent or off (said in
+ * `detail`, in the local send's words); `not-addressable`: a shell, which is never a recipient.
+ */
+export interface RecipientNotFound {
+  found: false;
+  reason: 'no-such-agent' | 'not-addressable';
+  detail?: string;
+}
+
+/** Is this lookup the Machine Manager found? */
+export function isMachineManagerFound(lookup: RecipientLookup): lookup is MachineManagerFound {
+  return lookup.found && lookup.recipient.kind === 'machine-manager';
+}
 
 /** This Tower's limits on mail from one peer (contract section 7; `peer.limits` in the config). */
 export interface ReceiverLimits {
@@ -92,7 +137,8 @@ export interface ReceiverDeps {
   registration(): string | null;
   /** Throws when the configured limits are invalid, which fails the request rather than guessing. */
   limits(): ReceiverLimits;
-  resolveRecipient(address: PeerWireAddress): RecipientLookup;
+  /** Step 13: a workspace's agent by its address, or this Tower's Machine Manager (Issue #2105). */
+  resolveRecipient(address: PeerWireRecipient): RecipientLookup;
   /** This Tower's workspaces and the agents discovery may list (plan phase 10). */
   discoverable(): readonly DiscoveryWorkspace[];
   /** What the reads are built from (Spec 2125): the local machine reads, as the `/api/machine*` routes make them. */
@@ -101,7 +147,7 @@ export interface ReceiverDeps {
    * One gate attempt for the agent, as a local send makes, if its turn on the per-agent
    * serializer comes within `ms`. Not started: the row stays held for the backstop.
    */
-  deliverWithin(workspacePath: string, toAgent: string, ms: number): Promise<{ started: boolean }>;
+  deliverWithin(workspacePath: MailScope, toAgent: string, ms: number): Promise<{ started: boolean }>;
   /** A held row appeared: refresh what shows held mail. */
   onHeldChanged(): void;
   log(level: ReceiverLogLevel, message: string): void;
@@ -120,7 +166,7 @@ type Answer = ReceiverAnswer | DiscoveryAnswer | ReadAnswer;
 
 function encodeAnswer(answer: Answer): EncodedAnswer {
   if ('page' in answer) return encodeReadAnswer(answer.page, answer.json);
-  if ('addresses' in answer) return encodeDiscoveryAnswer(answer.addresses, answer.reads);
+  if ('addresses' in answer) return encodeDiscoveryAnswer(answer.addresses, answer.reads, answer.manager);
   return encodeReceiverAnswer(answer);
 }
 
@@ -231,10 +277,12 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   known.facts.fromAddress = remoteAddressText(statement.fromTowerSlug, payload.from);
   known.facts.toAddress = formatAddress(payload.to as AgentAddress);
 
-  // 13, 14.
+  // 13, 14. The Machine Manager absent or off is `no-such-agent`, said in the local send's words:
+  // mail is never held where nothing will deliver it.
   const lookup = deps.resolveRecipient(payload.to);
-  if (!lookup.found) return { outcome: 'refused', reason: lookup.reason };
+  if (!lookup.found) return { outcome: 'refused', reason: lookup.reason, ...(lookup.detail === undefined ? {} : { detail: lookup.detail }) };
   const { recipient } = lookup;
+  const scope = mailScopeOf(recipient);
   // Spec 2125, check 3: the sending Tower's grants, and the role's when this statement names it.
   const considered = grantsConsideredFor(peer, statementRoles(statement), registration);
   const match = matchGrant(grantsFor(db, considered), considered, recipient, deps.world());
@@ -262,10 +310,12 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   const stored = enqueueRemote(
     db,
     {
-      workspacePath: recipient.workspacePath,
-      toAgent: recipient.name,
+      workspacePath: scope.workspacePath,
+      toAgent: scope.toAgent,
       body,
-      formattedMessage: formatRemoteMessage(origin, recipient.name, remoteReplyRoute(origin, recipient.kind === 'architect'), body),
+      // The Machine Manager may write to every sender it can get mail from (an architect or a
+      // Machine Manager), so it replies by the sender's address, as an architect does.
+      formattedMessage: formatRemoteMessage(origin, scope.toAgent, remoteReplyRoute(origin, recipient.kind === 'architect' || recipient.kind === 'machine-manager'), body),
       reason: null,
       releaseHold,
       remote: {
@@ -289,7 +339,7 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   // writing, or its turn never came), the answer is the message's state at the deadline and the
   // attempt runs on. One that fails leaves the row held, as a local send's does.
   const msLeft = Math.max(0, request.answerBy - deps.now());
-  const attempt = deps.deliverWithin(recipient.workspacePath, recipient.name, msLeft).then(
+  const attempt = deps.deliverWithin(scope.workspacePath, scope.toAgent, msLeft).then(
     (outcome) => {
       if (!outcome.started) deps.log('INFO', `Peer: ${known.label}: the agent was busy past the deadline; held for the backstop`);
     },
@@ -303,10 +353,24 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   const current = getAccepted(db, peer, statement.requestId);
   if (current === null) throw new Error('receiver: an accepted message has no accepted-once row');
   const answer = currentAnswer(current);
-  if (answer.outcome === 'held' && answer.reason === 'no-live-pty' && !lookup.workspaceRunning) {
+  if (answer.outcome !== 'held' || answer.reason === 'held-for-release') return answer;
+  if (isMachineManagerFound(lookup)) {
+    // Why the Machine Manager cannot take mail now (not ready, starting, stopped, failed), as a
+    // local send to it is told; nothing beside the gate's reason while it is running.
+    const note = lookup.holdNote();
+    return note === null ? answer : { ...answer, detail: note };
+  }
+  if (answer.reason === 'no-live-pty' && !lookup.workspaceRunning && payload.to.kind !== 'machine-manager') {
     return { ...answer, detail: workspaceNotRunning(payload.to.workspace) };
   }
   return answer;
+}
+
+/** Where a recipient's mail is addressed: its workspace and its name, or machine scope and `manager` (Spec 2041). */
+function mailScopeOf(recipient: GrantRecipient): { workspacePath: MailScope; toAgent: string } {
+  return recipient.kind === 'machine-manager'
+    ? { workspacePath: null, toAgent: MACHINE_MANAGER_ADDRESS }
+    : { workspacePath: recipient.workspacePath, toAgent: recipient.name };
 }
 
 /** A held answer's `detail` when the recipient's workspace is not running: not a busy prompt (#2034). */
@@ -328,9 +392,12 @@ function acceptedSince(db: Database.Database, peer: string, since: number): numb
   return row.n;
 }
 
-/** The sender as the recipient writes it, `afx://<tower>/<address>`, or null when it has none. */
-function remoteAddressText(towerSlug: string, sender: PeerWireSenderAddress | null): string | null {
-  if (sender === null || sender.workspace === undefined) return null;
+/**
+ * The sender as the recipient writes it, `afx://<tower>/<address>` (the Machine Manager's is
+ * `afx://<tower>/manager`), or null when it has none.
+ */
+function remoteAddressText(towerSlug: string, sender: PeerWireSender | null): string | null {
+  if (sender === null || (sender.kind !== 'machine-manager' && sender.workspace === undefined)) return null;
   const formatted = tryFormatAddress({ ...(sender as AgentAddress), tower: towerSlug });
   return formatted.ok ? formatted.text : null;
 }
@@ -391,7 +458,8 @@ function rolesUnder(mail: Pick<DbMailbox, 'remote_sender'>, registration: string
  * the role now, but this Tower must hold that registration still. The recipient's kind is read from
  * the world: a name among the workspace's architects is an architect; anything else is a
  * builder, which only an `all` grant covers, and that is also the answer for an architect since
- * removed.
+ * removed. A machine-scope row is the Machine Manager's, which only a `manager` grant covers
+ * (Issue #2105).
  */
 export function remoteMailAllowed(
   db: Database.Database,
@@ -402,13 +470,16 @@ export function remoteMailAllowed(
   if (mail.remote_tower_id === null) throw new Error('receiver: a local row has no remote permission to check');
   if (mail.released_at !== null) return true;
   if (!isRemoteMessagingOn(db)) return false;
-  // Spec 2041: no grant covers machine scope; the Machine Manager is not reachable across Towers.
-  if (mail.workspace_path === null) return false;
-  const recipient: GrantRecipient = {
-    workspacePath: mail.workspace_path,
-    kind: world.architectsOf(mail.workspace_path).includes(mail.to_agent) ? 'architect' : 'builder',
-    name: mail.to_agent,
-  };
+  // Machine scope is the Machine Manager's mail (the mailbox's CHECK), which only a `manager`
+  // grant covers (Issue #2105).
+  const recipient: GrantRecipient =
+    mail.workspace_path === null
+      ? MACHINE_MANAGER_RECIPIENT
+      : {
+          workspacePath: mail.workspace_path,
+          kind: world.architectsOf(mail.workspace_path).includes(mail.to_agent) ? 'architect' : 'builder',
+          name: mail.to_agent,
+        };
   const considered = grantsConsideredFor(mail.remote_tower_id, rolesUnder(mail, registration), registration);
   const match = matchGrant(grantsFor(db, considered), considered, recipient, world);
   return match !== null && match.mode === 'deliver';

@@ -1515,11 +1515,12 @@ export interface PeerSwitchRequest {
 }
 
 /**
- * What a mail grant covers (Spec 1940, Decision 4; Spec 2125 section 3): a workspace's front door,
- * resolved when mail arrives; one architect by name; every architect of a workspace; every
- * architect of every workspace here (`every-architect`); or everything here.
+ * What a mail grant covers (Spec 1940, Decision 4; Spec 2125 section 3; Issue #2105): a workspace's
+ * front door, resolved when mail arrives; one architect by name; every architect of a workspace;
+ * every architect of every workspace here (`every-architect`); everything here (`all`, every
+ * architect and builder); or this Tower's Machine Manager (`manager`), which no other scope covers.
  */
-export type PeerGrantScopeName = 'front-door' | 'architect' | 'architects' | 'every-architect' | 'all';
+export type PeerGrantScopeName = 'front-door' | 'architect' | 'architects' | 'every-architect' | 'all' | 'manager';
 /** What happens to mail a grant admits: delivered, or held for release by a human. */
 export type PeerGrantModeName = 'deliver' | 'hold';
 /** Who a grant is for (Spec 2125 section 3): a peer Tower, or the account's coordinator role. */
@@ -1588,7 +1589,7 @@ export interface PeerGrantView {
   scope: PeerGrantScopeName | null;
   /** For mail; `null` for a read capability. */
   mode: PeerGrantModeName | null;
-  /** The workspace's key; `null` for `all`, `every-architect` and a read capability. */
+  /** The workspace's key; `null` for `all`, `every-architect`, `manager` and a read capability. */
   workspacePath: string | null;
   /** The name the workspace is addressed by now; `null` when the grant names no workspace, or it has none. */
   workspaceName: string | null;
@@ -1799,7 +1800,20 @@ export interface PeerShowResponse {
    * say, which is a Tower whose Codev predates reads. Absent from a Tower older than this field.
    */
   reads: PeerReadName[] | null;
+  /**
+   * The Machine Manager there (Issue #2105), as this Tower read the answer: `yes` with whether it
+   * has a live terminal now (its address is then the last of {@link addresses}); `no` with why:
+   * `no-grant` and `no-such-agent` as the peer answered them, `peer-too-old` when its answer did
+   * not say, which a Tower too old to carry the Machine Manager's address is. Absent from a Tower
+   * older than this field.
+   */
+  manager?: PeerShownManager;
 }
+
+/** Whether this Tower may message another Tower's Machine Manager, as `GET /api/peer/show` says it (Issue #2105). */
+export type PeerShownManager =
+  | { reach: 'yes'; live: boolean }
+  | { reach: 'no'; reason: 'no-grant' | 'no-such-agent' | 'peer-too-old' };
 
 /**
  * `GET /api/peer/read?read=machine|agents|decisions|quota[&tower=<tower>][&workspace=<name>]` (Spec 2125
@@ -2464,7 +2478,8 @@ export interface InboxReleaseRequest {
 /** The 200 response of `POST /api/inbox/:id/release`: the message is now ordinary held mail, delivered through the gate. */
 export interface InboxReleaseResponse {
   id: string;
-  workspacePath: string;
+  /** The recipient's workspace; null for the Machine Manager's mail, machine scope (Issue #2105). */
+  workspacePath: string | null;
   toAgent: string;
 }
 

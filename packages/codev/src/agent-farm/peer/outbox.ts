@@ -200,6 +200,32 @@ export function decide(answer: ClassifiedAnswer, fresh: boolean, repeated = fals
   }
 }
 
+/** Whether an address as a row stores it (`afx://<tower>/manager`, or the sender's `manager`) names a Machine Manager. */
+function namesMachineManager(text: string | null): boolean {
+  if (text === null) return false;
+  const parsed = parseAddress(text);
+  return parsed.ok && parsed.address.kind === 'machine-manager';
+}
+
+/**
+ * A receiving Tower's refusal of a message that carries the Machine Manager's address, read for
+ * what it says of that Tower (Issue #2105): one too old to carry the address refuses it
+ * `not-addressable` as `to` (a Tower since Spec 2041) and `malformed` as `to` or `from` (older
+ * still). A Tower of this version never gives either to a payload this version builds (the
+ * encoder reads it by the receiver's own rules), so such a refusal becomes `peer-too-old`,
+ * still the receiver's. Every other answer, and every row that carries no Machine Manager, is
+ * returned as it came. Applied where an answer is taken for a row, before it is recorded and
+ * decided, so the first answer, the late notice, the record and `afx inbox` say the same.
+ */
+export function tooOldAnswer(row: Pick<PeerOutboxRow, 'toAddress' | 'fromAddress'>, answer: ClassifiedAnswer): ClassifiedAnswer {
+  if (answer.decidedBy !== 'receiver' || answer.outcome !== 'refused') return answer;
+  const toManager = namesMachineManager(row.toAddress);
+  const fromManager = namesMachineManager(row.fromAddress);
+  const tooOld =
+    (answer.reason === 'not-addressable' && toManager) || (answer.reason === 'malformed' && (toManager || fromManager));
+  return tooOld ? { ...answer, reason: 'peer-too-old' } : answer;
+}
+
 /** Why a held row waits, as a send queued behind it is told and `afx inbox` shows it. */
 export function outboxHoldReason(row: PeerOutboxRow): string {
   return row.lastReason ?? (row.lastOutcome === 'not-verified' ? 'not-verified' : 'queued');
@@ -544,7 +570,7 @@ export class Outbox {
       return;
     }
 
-    const { answer } = call;
+    const answer = tooOldAnswer(row, call.answer);
     const fresh = queue.waiters.has(row.messageId);
     // A call made again after its connection dropped (#2188) is two relay calls, two rows.
     if (call.repeat !== undefined) this.record(db, row, DROPPED_CALL, startedAt);

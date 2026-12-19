@@ -104,6 +104,9 @@ export const REMOTE_REASON_CODES = [
   'mismatch',
   'dismissed',
   'busy',
+  // The receiving Tower, as this Tower reads its answer (Issue #2105): too old to carry the
+  // Machine Manager's address.
+  'peer-too-old',
   // Codev Cloud.
   'unauthenticated',
   'peer-unsupported',
@@ -262,6 +265,13 @@ export interface PeerShowJson {
    * reason, or `unknown` with it when it may pass (an offline Tower, a limit, no answer).
    */
   architects: PeerArchitectsReach;
+  /**
+   * Whether this Tower may message that Tower's Machine Manager (Issue #2105): `yes`; `no` with
+   * `no-grant` or `no-such-agent` (by the `peer`), or `peer-too-old` when its answer did not say,
+   * which a Tower too old to carry the Machine Manager's address is. A refusal carries what
+   * `architects` carries for it. `null` from a Tower older than this field.
+   */
+  manager: PeerArchitectsReach | null;
   /** With a refusal for a limit: seconds until it may be asked again. */
   retryAfterSec: number | null;
 }

@@ -20,13 +20,17 @@ import { CloudClient } from './cloud-client.js';
 import { Outbox } from './outbox.js';
 import { listingScope, PeerList, type OwnRegistration } from './peer-list.js';
 import { lateEndNotice, Sender } from './sender.js';
+import { isMachineManagerOutboxRow } from './store.js';
 import { peerNamer } from './surfaces.js';
 import { readSwitch } from './switch.js';
 
 type Log = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
 
-/** Stores a notice for the agent that sent a message to another Tower, by the mailbox. */
-export type SenderNotifier = (sender: { workspacePath: string; agent: string | null }, notice: string) => void;
+/**
+ * Stores a notice for the agent that sent a message to another Tower, by the mailbox.
+ * `workspacePath` is `null` for the Machine Manager, which is in no workspace (Issue #2105).
+ */
+export type SenderNotifier = (sender: { workspacePath: string | null; agent: string | null }, notice: string) => void;
 
 let tunnelSession: () => TunnelPeerSession | null = () => null;
 let log: Log = () => {};
@@ -164,7 +168,9 @@ function peerSending(): { outbox: Outbox; sender: Sender } {
     backoffBaseMs: outboxBackoffBaseMs(),
     onEndedLater: (row, end) => {
       const names = { own: ownRegistration()?.towerName ?? 'this Tower', peer: peerNamer(getGlobalDb())(row.peerTowerId) };
-      notifySender({ workspacePath: row.fromWorkspacePath, agent: row.fromAgent }, lateEndNotice(row, end, names));
+      // The Machine Manager's row keeps a stand-in workspace; its notice goes to machine scope.
+      const workspacePath = isMachineManagerOutboxRow(row) ? null : row.fromWorkspacePath;
+      notifySender({ workspacePath, agent: row.fromAgent }, lateEndNotice(row, end, names));
     },
     log: (level, message) => log(level, message),
     onChanged: () => onOutboxChanged(),

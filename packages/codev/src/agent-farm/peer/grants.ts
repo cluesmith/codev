@@ -8,8 +8,8 @@
  * under the registration it was made under, and what the role may do is decided by the rule in
  * `coordinator-access.ts`, Spec 2402). The capability is `mail`, `read` (the `machine` and
  * `agents` reads) or `read-decisions` (the `decisions` read); a read has no recipients and covers
- * the whole Tower. A mail grant stores the workspace's key and one of five scopes, so renaming
- * the Tower or the workspace changes nothing:
+ * the whole Tower. A mail grant stores one of six scopes and, where its scope names one, the
+ * workspace's key, so renaming the Tower or the workspace changes nothing:
  *
  * | Scope | Covers | Written |
  * |---|---|---|
@@ -18,8 +18,11 @@
  * | `architects` | every architect of the workspace | `--workspace codev` |
  * | `every-architect` | every architect of every workspace here, resolved when mail arrives | `--architects` |
  * | `all` | everything on this Tower: every architect and every builder | `--all` |
+ * | `manager` | this Tower's Machine Manager, and nothing else (Issue #2105) | `manager` |
  *
- * A shell is never a recipient, under any grant, nor is the Machine Manager.
+ * A shell is never a recipient, under any grant. The Machine Manager is a recipient under a
+ * `manager` grant alone: no other scope covers it, `all` included, so no grant made before it
+ * existed widens to it.
  *
  * Three things live here, each a pure function of what it is handed:
  *
@@ -28,8 +31,9 @@
  *    admit it, or none (step 14); and whether a read is admitted.
  * 2. **What a grant request names.** The checks a grant makes when it is created: the
  *    workspace is registered, a named architect exists, and only an architect, a front door,
- *    a workspace's architects or everything can be named. And how a grant reads back in
- *    `afx peer grants`, including the state of one that matches nothing now.
+ *    a workspace's architects, every architect, the Machine Manager or everything can be named.
+ *    And how a grant reads back in `afx peer grants`, including the state of one that matches
+ *    nothing now.
  * 3. **The peer a tower-ref names**, from the cached peer listing. Phase 7 adds fetching
  *    that listing; until it has been fetched, no tower-ref resolves.
  */
@@ -78,13 +82,24 @@ export function frontDoorOf(world: Pick<GrantWorld, 'architectsOf'>, workspacePa
 // 1. The matcher
 // ===========================================================================
 
-/** A recipient as an arriving message's address resolved to it on this Tower. */
-export interface GrantRecipient {
+/** A recipient in one of this Tower's workspaces, as an arriving message's address resolved to it. */
+export interface WorkspaceGrantRecipient {
   workspacePath: string;
   kind: 'architect' | 'builder' | 'shell';
   /** The architect's name, or the builder's or the shell's id. */
   name: string;
 }
+
+/** This Tower's Machine Manager as a recipient (Issue #2105): it has no workspace and no name. */
+export interface MachineManagerGrantRecipient {
+  kind: 'machine-manager';
+}
+
+/** A recipient as an arriving message's address resolved to it on this Tower. */
+export type GrantRecipient = WorkspaceGrantRecipient | MachineManagerGrantRecipient;
+
+/** The Machine Manager as a recipient: there is one per Tower. */
+export const MACHINE_MANAGER_RECIPIENT: MachineManagerGrantRecipient = { kind: 'machine-manager' };
 
 /** Who a grant is for, as a person names it: a peer Tower, or the account's coordinator role. */
 export type GrantSubject = { kind: 'tower'; towerId: string } | { kind: 'coordinator' };
@@ -161,8 +176,9 @@ export function admittingSubject(admitting: readonly PeerGrant[]): PeerGrantSubj
  * whichever architect it reaches now, and a grant that names architects covers only one
  * registered in its workspace, so a grant for an architect stops matching when it is
  * removed and applies again when the name returns. `every-architect` covers an architect of any
- * workspace, registered there now. `all` covers whatever the address resolved to, a shell
- * excepted. A read grant covers no recipient.
+ * workspace, registered there now. `all` covers whatever the address resolved to in a workspace,
+ * a shell excepted. `manager` covers the Machine Manager, and only `manager` does (Issue #2105).
+ * A read grant covers no recipient.
  */
 export function grantCovers(
   grant: PeerGrant,
@@ -170,6 +186,8 @@ export function grantCovers(
   world: Pick<GrantWorld, 'architectsOf'>,
 ): boolean {
   if (grant.capability !== 'mail' || grant.scope === null) return false;
+  if (recipient.kind === 'machine-manager') return grant.scope === 'manager';
+  if (grant.scope === 'manager') return false;
   if (recipient.kind === 'shell') return false;
   if (grant.scope === 'all') return true;
   if (recipient.kind !== 'architect') return false;
@@ -235,7 +253,7 @@ export function readsAllowed(grants: readonly PeerGrant[], considered: GrantsCon
 /** A mail grant's recipients, without its subject: what a request names. */
 export interface GrantTarget {
   scope: PeerGrantScope;
-  /** The workspace key; `null` exactly when the scope is `all` or `every-architect`. */
+  /** The workspace key; `null` exactly when the scope is `all`, `every-architect` or `manager`. */
   workspacePath: string | null;
   /** Set exactly when the scope is `architect`. */
   architect: string | null;
@@ -260,7 +278,7 @@ export interface GrantRecipientsInput {
 const GRANTABLE =
   'A grant names one architect (codev:architect:<name>), a workspace\'s front door (codev:architect), ' +
   'every architect in a workspace (--workspace codev), every architect on this Tower (--architects), ' +
-  'or everything on this Tower (--all)';
+  'this Tower\'s Machine Manager (manager), or everything on this Tower (--all)';
 
 function refuse(code: GrantRefusal['code'], message: string): GrantRefusal {
   return { ok: false, code, message };
@@ -306,13 +324,9 @@ function targetOfAddress(
       `'${shown(text)}' leaves this Tower. A grant names recipients on this Tower, written as local addresses (codev:architect:<name>).`,
     );
   }
-  // Spec 2041: the Machine Manager is addressed, but mail from another Tower does not reach it in
-  // this version, so no grant can admit any. Said so, not mistaken for an id with no workspace.
+  // Issue #2105: `manager` is this Tower's Machine Manager, which a grant of its own covers.
   if (address.kind === 'machine-manager') {
-    return refuse(
-      'NOT_GRANTABLE',
-      `'${shown(text)}' is this Tower's Machine Manager, which messages from another Tower do not reach yet. ${GRANTABLE}.`,
-    );
+    return { ok: true, target: { scope: 'manager', workspacePath: null, architect: null } };
   }
   if (address.workspace === undefined) {
     return refuse('INVALID_PARAMS', `'${shown(text)}' names no workspace. Write it with the workspace in front: <workspace>:${shown(text)}.`);
@@ -357,7 +371,8 @@ export function namesRecipients(input: GrantRecipientsInput): boolean {
  *
  * - `grant`: every check a grant makes when it is created. The workspace must be registered
  *   and a named architect must exist (Decision 4); a builder, a shell or an address on
- *   another Tower is refused. A request that names no recipients and no read is refused here;
+ *   another Tower is refused. The bare address `manager` names this Tower's Machine Manager
+ *   (Issue #2105), beside any others. A request that names no recipients and no read is refused here;
  *   one that names only reads (Spec 2125) is the caller's to make without asking.
  * - `revoke`: the same reading, without the architect check, so a grant whose architect has
  *   gone can still be removed. With none of the four it returns `null`: every grant for the
@@ -414,7 +429,8 @@ export interface GrantDescription {
   workspaceName: string | null;
   /**
    * What it covers: `codev:architect:local`, `codev:architect`, `every architect in codev`,
-   * `every architect`, `everything` (each read as on this Tower); for a read, what may be read.
+   * `every architect`, `everything`, `manager (the Machine Manager)` (each read as on this Tower);
+   * for a read, what may be read.
    */
   recipient: string;
   /** For a front-door grant, the architect it reaches now. */
@@ -422,6 +438,9 @@ export interface GrantDescription {
   /** Why it matches nothing now; null when it applies. */
   matchesNothing: string | null;
 }
+
+/** How a `manager` grant reads back, for a person: as it is written, and what it is. */
+export const MANAGER_GRANT_WORDS = 'manager (the Machine Manager)';
 
 /** What each read capability lets its subject read, for a person. */
 export const READ_CAPABILITY_WORDS: Readonly<Record<PeerReadCapability, string>> = {
@@ -456,6 +475,11 @@ export function describeGrant(grant: PeerGrant, world: GrantWorld, registration?
   }
   if (grant.scope === 'every-architect') {
     return { workspaceName: null, recipient: 'every architect', reaches: null, matchesNothing: stale };
+  }
+  // What a grant allows is not what can be delivered now: a `manager` grant applies whether the
+  // Machine Manager is running, stopped or off here. Only a stale role grant matches nothing.
+  if (grant.scope === 'manager') {
+    return { workspaceName: null, recipient: MANAGER_GRANT_WORDS, reaches: null, matchesNothing: stale };
   }
   const workspacePath = grant.workspacePath as string;
   // A workspace that is no longer registered has no name that reaches it: it is shown by path.

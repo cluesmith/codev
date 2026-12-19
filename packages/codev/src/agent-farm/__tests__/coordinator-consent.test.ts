@@ -47,7 +47,7 @@ import { StandInRelay, type StandInAccount, type StandInTower } from './helpers/
 const REGISTRATION = { serverUrl: 'https://cloud.example', towerId: 'T-SELF' };
 const MBP = 'T-MBP';
 const NAMED: ListingAtConnect = { kind: 'named', towerId: MBP, name: 'mbp' };
-const WHOLE = { message: 'every architect here', read: true, readDecisions: true };
+const WHOLE = { message: 'every architect and the Machine Manager here', read: true, readDecisions: true };
 const AT = '1970-01-01 00:00 UTC';
 
 /** The running Tower's answer: by default, a fresh connect (the bundle by connecting, the switch untouched). */
@@ -104,10 +104,10 @@ describe("connect's line (connectSubject, connectLine)", () => {
 
   it("the spec's three examples, word for word", () => {
     expect(connectLine(NAMED, state())).toBe(
-      "The account's coordinator (mbp) may message every architect here and read this Tower. To turn it off for this machine: afx peer coordinator deny",
+      "The account's coordinator (mbp) may message every architect and the Machine Manager here and read this Tower. To turn it off for this machine: afx peer coordinator deny",
     );
     expect(connectLine({ kind: 'none' }, state({ coordinator: { state: 'none' } }))).toBe(
-      'Your account has no coordinator yet. One named later may message every architect here and read this Tower. To turn it off for this machine: afx peer coordinator deny',
+      'Your account has no coordinator yet. One named later may message every architect and the Machine Manager here and read this Tower. To turn it off for this machine: afx peer coordinator deny',
     );
     expect(connectLine(NAMED, state({ ...DENIED, remoteMessaging: 'off' }))).toBe(
       `The account's coordinator (mbp) may not message or read this Tower: turned off at this machine on ${AT}. ` +
@@ -411,9 +411,9 @@ describe('afx tower connect, the coordinator part (coordinatorAtConnect)', () =>
   }
 
   const FRESH_NAMED =
-    "The account's coordinator (mbp) may message every architect here and read this Tower. To turn it off for this machine: afx peer coordinator deny";
+    "The account's coordinator (mbp) may message every architect and the Machine Manager here and read this Tower. To turn it off for this machine: afx peer coordinator deny";
   const FRESH_NONE =
-    'Your account has no coordinator yet. One named later may message every architect here and read this Tower. To turn it off for this machine: afx peer coordinator deny';
+    'Your account has no coordinator yet. One named later may message every architect and the Machine Manager here and read this Tower. To turn it off for this machine: afx peer coordinator deny';
 
   it('each listing prints its one line and exits 0, asking nothing (connect has no terminal) and answering nothing', async () => {
     const rows: Array<[ListingAtConnect, PeerCoordinatorResponse | undefined, string]> = [
@@ -425,7 +425,7 @@ describe('afx tower connect, the coordinator part (coordinatorAtConnect)', () =>
       [
         { kind: 'unreadable', why: 'Codev Cloud is unreachable' },
         state({ coordinator: { state: 'not-said' } }),
-        'Could not learn whether your account has a coordinator (Codev Cloud is unreachable). Whichever Tower it names may message every architect here and read this Tower. To turn it off for this machine: afx peer coordinator deny',
+        'Could not learn whether your account has a coordinator (Codev Cloud is unreachable). Whichever Tower it names may message every architect and the Machine Manager here and read this Tower. To turn it off for this machine: afx peer coordinator deny',
       ],
     ];
     for (const [listing, tower, line] of rows) {

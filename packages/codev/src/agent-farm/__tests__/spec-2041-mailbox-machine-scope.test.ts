@@ -227,6 +227,34 @@ describe('Spec 2041 — every mailbox path matches the machine scope explicitly'
     ]);
   });
 
+  it("leaves mail from another Tower out of the senders told (Issue #2105): its sender is on that Tower", () => {
+    const remote = mailbox.enqueueRemote(
+      db,
+      {
+        workspacePath: null,
+        toAgent: MANAGER,
+        body: 'from another Tower',
+        formattedMessage: '[from another Tower]',
+        reason: 'no-live-pty',
+        releaseHold: false,
+        remote: {
+          sender: { towerId: '01JDEVVM0000000000000000AA', towerSlug: 'devvm', address: { kind: 'machine-manager' } },
+          messageId: 'b6f1c2de-0000-4000-8000-000000000001',
+          ownerEmail: null,
+          payloadSha256: 'e'.repeat(64),
+          sentAt: NOW - 60,
+        },
+      },
+      NOW - 60,
+    );
+    if (!remote.accepted) throw new Error('expected a new remote row');
+    // Alone, it is stuck mail all the same, with no sender here to tell.
+    expect(mailbox.findStarvingAgents(db, NOW)).toEqual([expect.objectContaining({ workspacePath: null, toAgent: MANAGER, count: 1 })]);
+    expect(mailbox.findHeldSenders(db, null, MANAGER, NOW)).toEqual([]);
+    toManager({ fromAgent: 'architect:main', fromWorkspace: WS_A }, NOW - 40);
+    expect(mailbox.findHeldSenders(db, null, MANAGER, NOW)).toEqual([{ fromAgent: 'architect:main', fromWorkspace: WS_A, count: 1, stuckSince: NOW - 40 }]);
+  });
+
   it("leaves the owner's lines from the Attention tab out of both: an agent's own mail is judged by its own age (Spec 2299)", () => {
     toManager({ fromAgent: DECISIONS_TAB_SENDER, fromWorkspace: WS_A }, NOW - 900_000);
     expect(mailbox.findStarvingAgents(db, NOW)).toEqual([]);

@@ -346,7 +346,8 @@ export function readRemoteOwnerEmail(row: Pick<DbMailbox, 'remote_owner_email'>)
 
 /** A message from another Tower, verified and ready to persist (phase 6's receiver builds it). */
 export interface RemoteEnqueueInput {
-  workspacePath: string;
+  /** The recipient's scope: its workspace, or null for the Machine Manager (Issue #2105). */
+  workspacePath: MailScope;
   toAgent: string;
   /** Raw message body (never logged), normalised for a remote sender. */
   body: string;
@@ -990,7 +991,9 @@ export interface HeldSender {
  * Who sent the ELIGIBLE held mail waiting for one agent, grouped by sender, oldest first
  * (Spec 2041). The Machine Manager has no owner to tell that its mail is stuck, so its senders
  * are told instead. The same rows as {@link findStarvingAgents} counts: due, not held for
- * release, not themselves notices, and not the messages to the Machine Manager from Tower or the owner.
+ * release, not themselves notices, and not the messages to the Machine Manager from Tower or the owner;
+ * but not mail from another Tower (Issue #2105): its sender is on that Tower, which was answered
+ * that the message is held and why, and there is no one here to tell.
  */
 export function findHeldSenders(
   db: Database.Database,
@@ -1010,6 +1013,7 @@ export function findHeldSenders(
           AND (not_before IS NULL OR not_before <= ?)
           AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
           AND ${NOT_FROM_TOWER_OR_OWNER_SQL}
+          AND remote_tower_id IS NULL
         GROUP BY from_agent, from_workspace
         ORDER BY stuckSince ASC`
     )

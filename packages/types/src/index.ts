@@ -236,6 +236,9 @@ export {
   type PeerRelayHeaders,
   type PeerWireAddress,
   type PeerWireSenderAddress,
+  type PeerWireMachineManager,
+  type PeerWireRecipient,
+  type PeerWireSender,
   type PeerMessagePayload,
   type PeerQueryPayload,
   type PeerForwardedHeaders,
@@ -249,6 +252,7 @@ export {
   type PeerUnavailableReason,
   type PeerAnswerReason,
   type PeerDiscoveredAddress,
+  type PeerDiscoveredManager,
   type PeerAnswer,
 } from './peer-wire.js';
 
@@ -466,6 +470,7 @@ export {
   type PeerPanelResponse,
   type PeerShownAddress,
   type PeerShowResponse,
+  type PeerShownManager,
   type PeerMarkName,
   type PeerMarkView,
   type PeerStatusResponse,

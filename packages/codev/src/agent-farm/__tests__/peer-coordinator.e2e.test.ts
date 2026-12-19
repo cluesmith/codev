@@ -167,7 +167,10 @@ describe("Spec 2125 phase 3: the account's coordinator at a real receiving Tower
     expect(admitted.some(([i]) => i > move)).toBe(true);
 
     const grants = await afx('peer', 'grants');
-    expect(grants.stdout).toContain("the account's coordinator, now studio  every architect  deliver");
+    // The role's two mail grants, one table (Issue #2105: the bundle names the Machine Manager too).
+    const recipientWidth = 'manager (the Machine Manager)'.length;
+    expect(grants.stdout).toContain(`the account's coordinator, now studio  ${'every architect'.padEnd(recipientWidth)}  deliver`);
+    expect(grants.stdout).toContain("the account's coordinator, now studio  manager (the Machine Manager)  deliver");
   }, 60_000);
 
   it("holds for release what a Tower grant holds, though the role's grant delivers", async () => {
