@@ -33,3 +33,10 @@ passed, 8 existing opt-in skips). Codex requested the final-head Dashboard E2E
 run, with no code findings. Claude review is deferred to the gate head; no
 verdict was recorded. The on-demand workflow is to be dispatched once on that
 same head.
+
+Integration after the gate request: #2474 merged first. Merged origin/main
+without conflicts and pushed 1fea4e726; Dashboard E2E run 50470474634,
+Tests run 50470470893, and CLI Integration run 50470470892 all target that
+head. CLI Integration succeeded. The GitHub API secondary rate limit
+interrupted status reads for the remaining runs; this is not a test result.
+No approval or merge until all checks are confirmed green.
