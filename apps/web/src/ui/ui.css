@@ -1,0 +1,91 @@
+.ui-button {
+  padding: 6px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ui-button[data-weight="ghost"] {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ui-button[data-weight="primary"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-primary);
+}
+
+.ui-button[data-weight="danger"] {
+  background: var(--status-error);
+  border-color: var(--status-error);
+  color: var(--bg-primary);
+}
+
+.ui-button[data-hovered],
+.ui-button[data-pressed] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.ui-button[data-focus-visible] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ui-button[data-disabled],
+.ui-button[data-pending] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (any-pointer: coarse) {
+  .ui-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.ui-alert-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 50%);
+}
+
+.ui-alert-modal {
+  width: 100%;
+  max-width: 500px;
+  max-height: 100%;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 50%);
+}
+
+.ui-alert-dialog {
+  display: grid;
+  gap: 12px;
+  padding: 24px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ui-alert-dialog h2 {
+  font-size: 18px;
+}
+
+.ui-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import { formatCopyNotice, type StuckTerminal, type WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { launchTag } from '@cluesmith/codev-sdk/builder-helpers';
 import { LaunchIcon } from '@cluesmith/codev-workspace-views';
+import { AlertDialog } from '../ui/AlertDialog.js';
+import { Button } from '../ui/Button.js';
 import { useBuilderStatus } from '../hooks/useBuilderStatus.js';
 import { useTabs, type Tab } from '../hooks/useTabs.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
@@ -576,28 +578,31 @@ interface RemoveArchitectModalProps {
 }
 
 function RemoveArchitectModal({ name, inFlightBuilders, submitting, error, onCancel, onConfirm }: RemoveArchitectModalProps) {
+  const description = inFlightBuilders.length > 0 ? (
+    <>
+      <strong>{inFlightBuilders.length} in-flight builder{inFlightBuilders.length === 1 ? '' : 's'}</strong>{' '}
+      spawned by <code>{name}</code>:
+      {' '}{inFlightBuilders.map(b => b.name || b.id).filter(Boolean).join(', ')}.
+      {' '}They&rsquo;ll continue running and fall back to <code>main</code> for routing.
+    </>
+  ) : 'This architect has no in-flight builders.';
+
   return (
-    <div className="remove-architect-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="remove-arch-title">
-      <div className="remove-architect-modal">
-        <h2 id="remove-arch-title">Remove architect <code>{name}</code>?</h2>
-        {inFlightBuilders.length > 0 ? (
-          <p>
-            <strong>{inFlightBuilders.length} in-flight builder{inFlightBuilders.length === 1 ? '' : 's'}</strong>{' '}
-            spawned by <code>{name}</code>:
-            {' '}{inFlightBuilders.map(b => b.name || b.id).filter(Boolean).join(', ')}.
-            {' '}They&rsquo;ll continue running and fall back to <code>main</code> for routing.
-          </p>
-        ) : (
-          <p>This architect has no in-flight builders.</p>
-        )}
-        {error && <p className="remove-architect-error" role="alert">{error}</p>}
-        <div className="remove-architect-modal-actions">
-          <button type="button" onClick={onCancel} disabled={submitting}>Cancel</button>
-          <button type="button" onClick={onConfirm} disabled={submitting} className="primary">
+    <AlertDialog
+      title={<>Remove architect <code>{name}</code>?</>}
+      description={description}
+      isKeyboardDismissDisabled={submitting}
+      onDismiss={onCancel}
+      actions={
+        <>
+          <Button autoFocus onPress={onCancel} isDisabled={submitting}>Cancel</Button>
+          <Button weight="danger" onPress={onConfirm} isPending={submitting}>
             {submitting ? 'Removing…' : 'Remove'}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </>
+      }
+    >
+      {error && <p className="remove-architect-error" role="alert">{error}</p>}
+    </AlertDialog>
   );
 }

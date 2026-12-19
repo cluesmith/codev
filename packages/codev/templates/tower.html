@@ -760,23 +760,29 @@
       }
     }
 
-    /* Four tabs fit at 360px without scrolling sideways (Issue #2060), on one line with a count showing
-       ("Attention 3"); longer labels ("Attention 3 2 stuck 1 responding") take a second line. */
+    /* Keep all four tabs on one row at phone widths (#2060). Compact labels and
+       inline padding free up width without taking height from the touch targets. */
     @media (max-width: 480px) {
       .machine-tabs {
-        flex-wrap: wrap;
         gap: 0;
         padding: 0 4px;
       }
 
       .machine-tab {
-        padding: 10px 4px;
+        padding-inline: 4px;
         font-size: 13px;
       }
 
       .machine-tab-count {
         padding: 0 5px;
         font-size: 11px;
+      }
+    }
+
+    @media (any-pointer: coarse) {
+      .machine-tab {
+        min-width: 44px;
+        min-height: 44px;
       }
     }
 
