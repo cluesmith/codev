@@ -11,10 +11,10 @@ plan_phases:
     status: complete
   - id: sweep
     title: The dated-return sweep
-    status: in_progress
+    status: complete
   - id: manager
     title: 'Machine Manager changes: iced rides, thawed wakes'
-    status: pending
+    status: in_progress
   - id: cli
     title: afx attention ice/unice, show, history and afx machine
     status: pending
@@ -24,18 +24,18 @@ plan_phases:
   - id: docs_e2e
     title: Docs in both trees and the browser run at phone and desktop width
     status: pending
-current_plan_phase: sweep
+current_plan_phase: manager
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:56:06.653Z'
-updated_at: '2026-12-19T23:46:07.913Z'
+updated_at: '2026-12-19T23:46:11.969Z'
 context_refreshes:
   - boundary: plan-phase:tower
     offered_at: '2026-12-19T22:55:41.416Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:sweep
     offered_at: '2026-12-19T23:25:49.158Z'
     acknowledged_at: '2026-12-19T23:26:51.053Z'
+  - boundary: plan-phase:manager
+    offered_at: '2026-12-19T23:46:11.928Z'
