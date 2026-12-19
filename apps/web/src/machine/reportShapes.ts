@@ -50,6 +50,9 @@ const isArchitectRow = shape({
   tabId: isString,
   agentState: nullOr(isServedAgentState),
   lastDataAt: nullOr(isString),
+  // Issue #2492: its live terminal and harness; absent when none, or from an older Tower.
+  terminalId: optional(isString),
+  harness: optional(isString),
 });
 
 const isBuilderRow = shape({
@@ -69,6 +72,9 @@ const isBuilderRow = shape({
   lastDataAt: nullOr(isString),
   // Spec 2458: the builder's own estimate; absent from a Tower older than it.
   estimate: optional(nullOr(isNumber)),
+  // Issue #2492: its live terminal and harness; absent when none, or from an older Tower.
+  terminalId: optional(isString),
+  harness: optional(isString),
 });
 
 const isAgentsWorkspace = shape({

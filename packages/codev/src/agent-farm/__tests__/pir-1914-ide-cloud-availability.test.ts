@@ -205,6 +205,7 @@ describe('the machine agents report through Codev Cloud: the IDE port checked on
     terminals: async () => { throw new Error('not reached'); },
     sessions: () => { throw new Error('not reached'); },
     forgeFacts: () => ({ issueTitles: null, prDrafts: null, prStates: new Map() }),
+    harnessOf: () => { throw new Error('not reached'); },
     now: () => new Date('2026-12-02T12:00:00.000Z'),
   };
 

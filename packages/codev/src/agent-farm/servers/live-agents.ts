@@ -116,6 +116,20 @@ export interface LiveAgentFacts {
    * role id; only for builders whose PTY session is live (the dashboard opens a tab for those).
    */
   builderTabIds: Map<string, string>;
+  /**
+   * Issue #2492: each listed builder's terminal, by lowercased role id: its registry key as registered
+   * (the name the judgment and the profile resolver know it by), its terminal id and its live session;
+   * only for builders whose PTY session is live.
+   */
+  builderTerminals: Map<string, LiveBuilderTerminal>;
+}
+
+/** A builder's terminal on a workspace's terminals entry, with its live session. */
+export interface LiveBuilderTerminal {
+  /** Its registry key, as registered. */
+  name: string;
+  terminalId: string;
+  session: PtySession;
 }
 
 /**
@@ -147,7 +161,7 @@ export function applyLiveAgentFacts(
 ): LiveAgentFacts {
   const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
   const builderTabIds = new Map<string, string>();
-  const terminals = new Map<string, { name: string; session: PtySession }>();
+  const terminals = new Map<string, LiveBuilderTerminal>();
   for (const [builderId, terminalId] of entry.builders) {
     const ptySession = manager.getSession(terminalId);
     if (!ptySession) { continue; }
@@ -155,7 +169,7 @@ export function applyLiveAgentFacts(
     if (!builder) { continue; }
     builder.lastDataAt = new Date(ptySession.lastDataAt).toISOString();
     builderTabIds.set(builder.roleId!, builderId);
-    terminals.set(builder.roleId!, { name: builderId, session: ptySession });
+    terminals.set(builder.roleId!, { name: builderId, terminalId, session: ptySession });
   }
 
   for (const builder of builders) {
@@ -168,5 +182,5 @@ export function applyLiveAgentFacts(
     ).served;
   }
 
-  return { architects: liveArchitects(entry, manager, workspaceRoot), builderTabIds };
+  return { architects: liveArchitects(entry, manager, workspaceRoot), builderTabIds, builderTerminals: terminals };
 }

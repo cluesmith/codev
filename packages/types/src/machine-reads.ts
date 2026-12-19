@@ -78,6 +78,19 @@ export interface MachineArchitectRow {
   agentState: ServedAgentState | null;
   /** Its session's last PTY output (ISO 8601), for the `working` staleness rule; null when unknown. */
   lastDataAt: string | null;
+  /**
+   * Issue #2492: the id of its live terminal, to open its session; absent when it has none. Given only
+   * while its PTY session is live and writable (the Stuck items' rule), and only on a read path whose
+   * caller may already open that terminal on this Tower: the local read with the Tower key, and the
+   * read through Codev Cloud while the tunnel is connected to a registered server. Never on a peer
+   * Tower's read. An identifier only: never anything read from the terminal.
+   */
+  terminalId?: string;
+  /**
+   * Issue #2492: the harness its session runs (`claude`, `codex`, …), as Tower identifies it in that
+   * session; given only beside `terminalId`, and absent when Tower does not identify it.
+   */
+  harness?: string;
 }
 
 export interface MachineBuilderRow {
@@ -123,6 +136,19 @@ export interface MachineBuilderRow {
   agentState: ServedAgentState | null;
   /** Its session's last PTY output (ISO 8601); null when unknown. */
   lastDataAt: string | null;
+  /**
+   * Issue #2492: the id of its live terminal, to open its session; absent when it has none. Given only
+   * while its PTY session is live and writable (the Stuck items' rule), and only on a read path whose
+   * caller may already open that terminal on this Tower: the local read with the Tower key, and the
+   * read through Codev Cloud while the tunnel is connected to a registered server. Never on a peer
+   * Tower's read. An identifier only: never anything read from the terminal.
+   */
+  terminalId?: string;
+  /**
+   * Issue #2492: the harness its session runs (`claude`, `codex`, …), as Tower identifies it in that
+   * session; given only beside `terminalId`, and absent when Tower does not identify it.
+   */
+  harness?: string;
 }
 
 export interface MachineBuilderPr {
