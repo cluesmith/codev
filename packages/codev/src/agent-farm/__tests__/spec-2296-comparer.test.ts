@@ -66,6 +66,8 @@ function workspace(name: string, ...blocks: string[]): string {
 }
 const decisionsFile = (root: string): string => path.join(root, DEFAULT_DECISIONS_FILE);
 const write = (root: string, ...blocks: string[]): void => fs.writeFileSync(decisionsFile(root), fileText(...blocks));
+/** A file time no write in these tests is stamped with, in seconds: the start of 2026. */
+const DISTINCT_MTIME_S = Date.UTC(2026, 0, 1) / 1000;
 
 /** A Tower whose parts the test steers. `tick` runs one comparison, an interval after the last. */
 function tower(...running: string[]) {
@@ -222,8 +224,13 @@ describe('Spec 2296 — what a comparison records', () => {
     await t.tick(3);
     expect(told()).toEqual([]);
 
-    for (const title of ['One?', 'Two?', 'Three?']) {
+    // 'One?' and 'Two?' are the same size, and back-to-back writes often share an mtimeNs where the
+    // file system's clock is coarse; the parse cache, keyed by mtimeNs, size and inode, then serves the
+    // previous read (a miss its header accepts). Each write is given its own mtime, so the cache sees
+    // every save and the case tests the settling, not the clock.
+    for (const [i, title] of ['One?', 'Two?', 'Three?'].entries()) {
       write(shop, block('main-1', { title }), block('main-2'));
+      fs.utimesSync(decisionsFile(shop), DISTINCT_MTIME_S + i, DISTINCT_MTIME_S + i);
       await t.tick();
       expect(told()).toEqual([]);
     }
