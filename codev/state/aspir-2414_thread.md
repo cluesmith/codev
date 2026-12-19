@@ -336,3 +336,23 @@
   private scratch workspace and agent-farm directory were made but not used by this builder.
 - GitHub checking limits communicated by the architect: at least three minutes between checks,
   no watch loops. Await further direction on gate and merge; nothing was merged.
+
+## Verify, 19 Dec (Opus session)
+
+- Merged main `ca7417efd` (PDF attach #2463, #2467) into the branch as `63847f2e9`. Conflicts in 7 files,
+  both behaviours kept; in `attachments.ts` main's version was taken whole on the architect's word (its
+  refusal names no program). New tests: a Codex tab refuses HEIC with main's sentence and sends a PDF and a
+  Markdown file with the line; `codex-line.test.ts` drives a real LineChannel on Codex's captured box and
+  sees one paste of the text with `Attached: <path>` lines, then Enter.
+- Checks on `63847f2e9`: all 11 PR checks passed; Dashboard E2E 50490214516 dispatched on it; the
+  architect reported 12 passed and `codev check pr` CLEAR at 14:31 UTC.
+- What I ran and saw on the head: vite with the stub Tower (`CODEV_WEB_FIXTURES=1`, scratch port), a seeded
+  Codex conversation, headless Chromium at 390 px. (1) A typed line sent: shown Sent, the line frame
+  recorded. (2) A PDF and a HEIC attached: the HEIC refused with main's sentence, the PDF attached, sent with
+  the line, drawn by name and size. (3) State pushed to working: Stop on; pressed, one Esc key frame. Server
+  stopped afterwards.
+- NOT verified: anything against a live Codex. The real-Codex send and reply, steer, Stop, image, refusal
+  and early-interruption checks (SC12) were skipped on the Owner's word (main-426). Tower-side behaviour is
+  tested on Codex's recorded screens only.
+- Decision: the Owner answered main-433 "as recommended" at 14:32 UTC, merge on that basis, relayed by the
+  architect; that answers verify-approval. Install is not part of it.
