@@ -1119,9 +1119,13 @@ How this machine stands, in one call (Spec 2041).
 ```bash
 afx machine [--json] [-p <port>]
 afx machine --tower <tower> [--workspace <name>] [--json]
+afx machine --all-towers [--workspace <name>] [--json]
 afx machine agents [--tower <tower>] [--workspace <name>] [--json]
+afx machine agents --all-towers [--workspace <name>] [--json]
 afx machine attention [--tower <tower>] [--workspace <name>] [--json]
+afx machine attention --all-towers [--workspace <name>] [--json]
 afx machine quota [--tower <tower>] [--json]
+afx machine quota --all-towers [--json]
 ```
 
 `afx machine decisions` is the same command as `afx machine attention`, under its old name.
@@ -1209,6 +1213,27 @@ points, an Impact line to 500), and a workspace whose path is longer is counted 
   reads: "its Codev is probably older than remote reads. Upgrade Codev on devvm." A Tower older than
   the quota read: "devvm does not know the quota read: its Codev is older than this Tower's. Upgrade
   Codev on devvm and restart its Tower, then ask again: afx machine quota --tower devvm"
+- `--all-towers` (on `afx machine`, `afx machine agents`, `afx machine attention`, and
+  `afx machine quota`; not combinable with `--tower`; Issue #2451) reads every Tower on the account
+  in one call. It takes the
+  account's Towers from the listing `afx peer list` uses (`GET /api/peer/towers`), reads this Tower
+  locally and each other online Tower through Codev Cloud a few at a time, and gives every Tower an
+  outcome: `read`, `not-connected` (a Tower listed offline on a current listing is reported without
+  waiting out a timeout; a stale cached listing still queries it rather than assuming it is offline),
+  `refused` (with its reason and the command the refusal names), or `failed` (with why). One Tower's
+  refusal or failure never hides another's answer. Text prints one block per Tower, this Tower first,
+  then by name; a Tower that was not read says so in one line with its remedy. `--json` prints one
+  object, `{ generatedAt, towers: [{ tower, self, outcome, code, reason, remedy, read }] }` (typed
+  as `AllTowersReadJson` in `@cluesmith/codev-types`), where `code` is the wire reason code
+  (`no-grant`, `remote-off`, `rate-limited`, `tower-offline`, `no-answer`, `busy`, `no-such-agent`,
+  `unsupported-version`, …) or local code (`incomplete`, `older-tower`, `tower-down`) — `null` with
+  `outcome: "read"` or when no known code applies — `reason` and `remedy` are for a person, and
+  `read` is what the single-Tower `--json` gives and is `null` unless `outcome` is `read`. `--workspace <name>` applies to each Tower's read
+  (except `quota`, which takes none).
+  It asks for nothing a single-Tower read does not: the same grants, the same limits, and the same
+  record in `afx peer log`. Exits 0 whenever the listing could be read, whatever the per-Tower
+  outcomes; exits 1 only when the listing itself could not (not connected to Codev Cloud, Tower
+  down), with `{"error": …}` under `--json`.
 
 The landing page's Machine view reads the same report for the Overview's machine line, and three
 machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`
@@ -1221,6 +1246,25 @@ Harnesses block; and each workspace's tokens and the owner's time in it, for the
 None calls the forge. The usage read's figures are not in `GET /api/machine`, so `afx machine` does not
 print them; `afx machine quota` prints the quota from the same readers (Issue #2452).
 
+**Quota watch.** In the machine's `~/.codev/config.json`, set `quota.alarmLines` to percentages used
+(default `[60, 75, 90]`; `[]` disables the watch). Set `quota.alarmTo` to an ordinary send address, such
+as `my-project:architect` or `afx://<tower>/<workspace>:architect`. The usual grants apply to remote
+addresses. Without `quota.alarmTo`, the Machine Manager gets the alarm. For an active harness, Tower
+also asks the existing reader after more than 30 minutes without an attempt; ordinary limits and
+back-offs still apply. If a reading passes several new lines, it reports only the highest and keeps
+the lower lines quiet until reset. Tower labels the first reading of a window since startup so a
+person can tell a reading that may repeat an alarm from a newly observed crossing.
+If either setting is malformed, Tower tells the Machine Manager which setting is wrong, once per
+distinct error until the settings are valid again. The quota watch is off until it is fixed.
+
+Example, as the Machine Manager sees it:
+
+```text
+### [TOWER, quota watch] ###
+Quota watch: 90% line (first reading since Tower started) — claude · 0123456789abcdef · "5-hour" · 92% used · reset 2026-12-01T15:00:00.000Z · read 2026-12-01T10:00:00.000Z · current yes
+###############################
+```
+
 Tokens are read in the background, every 2 minutes from Tower's start, from the session records
 Claude Code and Codex already write (Claude Code's transcripts under `~/.claude` or
 `$CLAUDE_CONFIG_DIR`, Codex's rollouts under `~/.codex` or `$CODEX_HOME`): only the files written
@@ -1229,7 +1273,7 @@ most 5 seconds a pass (the next pass carries on). A session counts toward the wo
 directory is in, a builder's worktree included, and otherwise toward "Not in a workspace". Gemini
 keeps no records Codev can read, and OpenCode's are not read in this release.
 
-Quota is read only while the usage read is asked for (while someone has the Overview open):
+The Overview and quota reads can start a refresh, as can quota watch under the limits above:
 Claude's from Claude's usage endpoint with the sign-in Claude Code stores, and Gemini's from
 `agy usage --json`, each at most once every 10 minutes; Codex's from its session records on the
 machine, at most once a minute. Claude's endpoint and `agy usage` are not documented by their

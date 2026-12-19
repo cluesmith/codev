@@ -65,6 +65,7 @@ export interface UsageResponse {
 export type UsageFetch = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal: AbortSignal }) => Promise<UsageResponse>;
 
 export interface ClaudeUsagePorts {
+  onReading?(reading: MachineHarnessQuota): void;
   /** Epoch ms. */
   now(): number;
   /** The credential's JSON text; null when there is none. Throws an `Error` naming the step, never the content. */
@@ -236,9 +237,9 @@ export class ClaudeUsageReader {
   constructor(private readonly ports: ClaudeUsagePorts) {}
 
   /** The last result at once; starts an attempt when the floor and any hold have passed. */
-  ask(): MachineHarnessQuota {
+  ask(minAgeMs = 0): MachineHarnessQuota {
     const now = this.ports.now();
-    if (this.inFlight === null && this.due(now)) this.start(now);
+    if (this.inFlight === null && this.due(now, minAgeMs)) this.start(now);
     return this.snapshot();
   }
 
@@ -252,9 +253,9 @@ export class ClaudeUsageReader {
     return this.inFlight ?? Promise.resolve();
   }
 
-  private due(now: number): boolean {
+  private due(now: number, minAgeMs: number): boolean {
     if (this.holdUntil !== null && now < this.holdUntil) return false;
-    return this.lastAttemptAt === null || now - this.lastAttemptAt >= CLAUDE_USAGE_FLOOR_MS;
+    return this.lastAttemptAt === null || now - this.lastAttemptAt >= Math.max(minAgeMs, CLAUDE_USAGE_FLOOR_MS);
   }
 
   private start(now: number): void {
@@ -378,7 +379,10 @@ export class ClaudeUsageReader {
       if (this.refusedCredential !== null && this.refusedCredential !== credentialKey) this.refusedCredential = null;
     }
     if (outcome.refusedCredential !== null) this.refusedCredential = outcome.refusedCredential;
-    if (outcome.reading !== null) this.readings.set(outcome.reading.key, outcome.reading);
+    if (outcome.reading !== null) {
+      this.readings.set(outcome.reading.key, outcome.reading);
+      this.ports.onReading?.(this.snapshot());
+    }
   }
 
   private snapshot(): MachineHarnessQuota {

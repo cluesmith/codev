@@ -1,7 +1,7 @@
 /**
  * Spec 2296: when Tower writes its message of Attention changes to the Machine Manager, what it replaces, and
  * what counts as told. The inbox, the changes and the delivery through the gate are the real ones, on a real
- * `global.db` schema in a temporary folder; the clock, the rules and the terminal are the test's.
+ * `global.db` schema; the clock, the rules and the terminal are the test's.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -471,6 +471,11 @@ const DAY_MESSAGES_BEFORE = 144;
 
 describe('Issue #2448 — a made-up day replayed', () => {
   it(`${DAY_MESSAGES_BEFORE} messages before, 50 now; none of them only riding, and none of its changes lost`, async () => {
+    // Keep all 17,280 ticks and the real SQLite queries and transactions, but not the filesystem
+    // overhead. This replay uses one connection and does not test durability across a reopen.
+    db.close();
+    db = new Database(':memory:');
+    db.exec(GLOBAL_SCHEMA);
     now = Date.UTC(2026, 11, 15);
     const { prompts, teller: t } = await replayDay();
     expect(Object.values(DAY.counts).reduce((n, count) => n + count, 0)).toBe(193);

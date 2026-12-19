@@ -36,6 +36,7 @@ const FIRST_LINE_CAP_BYTES = 1024 * 1024;
 export const CODEX_NO_CALL_REASON = 'No Codex call in the last 24 h';
 
 export interface CodexQuotaPorts {
+  onReading?(reading: MachineHarnessQuota): void;
   /** Epoch ms. */
   now(): number;
   /** Codex's home: `sessions/` and `auth.json`. */
@@ -204,9 +205,9 @@ export class CodexQuotaReader {
   constructor(private readonly ports: CodexQuotaPorts) {}
 
   /** The last pass's result at once; starts a pass when the last one is a minute old. */
-  ask(): MachineHarnessQuota {
+  ask(minAgeMs = 0): MachineHarnessQuota {
     const now = this.ports.now();
-    if (this.inFlight === null && (this.lastPassAt === null || now - this.lastPassAt >= CODEX_QUOTA_FLOOR_MS)) {
+    if (this.inFlight === null && (this.lastPassAt === null || now - this.lastPassAt >= Math.max(minAgeMs, CODEX_QUOTA_FLOOR_MS))) {
       this.lastPassAt = now;
       this.inFlight = this.pass(now).finally(() => { this.inFlight = null; });
     }
@@ -257,6 +258,7 @@ export class CodexQuotaReader {
     this.status = this.readings.length === 0
       ? { state: 'unavailable', reason: CODEX_NO_CALL_REASON, nextTryAt: null }
       : { state: 'read', reason: null, nextTryAt: null };
+    if (this.status.state === 'read') this.ports.onReading?.(this.snapshot());
   }
 
   private snapshot(): MachineHarnessQuota {
