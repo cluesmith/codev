@@ -186,6 +186,19 @@ with `LiveSession`; record the new contract in the docs.
 - At 390 px: `document.documentElement.scrollWidth <= innerWidth`; the slot is within the tree's width.
 - Composed: `LiveSession` in the slot renders the fake terminal, takes a height > 0 inside the cell, and keys typed reach the fake socket, not the tree.
 
+## Review notes folded in (plan iteration 1)
+
+- **Agent identity for the harness.** `sessionAgentOf` (private in `stuck.ts`) is exported and `harnessOf` uses exactly the identity `stuckRecord` uses: a builder's **registered** key from the terminals entry (not the lowercased role id), an architect's name, in the workspace's scope. So the two reads cannot disagree.
+- **Architect sessions.** `ArchitectState` already carries `terminalId`; the architect row's session is looked up with `sources.sessions().getSession(terminalId)`, so only `builderTerminals` is added to `LiveAgentFacts`. The row's `harness` is resolved from the session, not `ArchitectState.harness` (the launch record's); the doc comment says so.
+- **Mocks.** Every `vi.mock('.../tower-tunnel.js')` factory that the route module loads under (notably `tower-routes.test.ts`) gains `connectedCloudServerUrl`; the existing tunnel-marked agents test keeps passing.
+- **Marker value.** A route test sends the marker with a value other than `1` and no registration: the fields are stripped (`isOverTunnel`).
+- **Doc comment.** `machine-agents.ts`'s "spawns no process and makes no network call" stays true; it gains that the build resolves each live agent's profile from config already loaded (or reads it, if `resolveProfileForSession` does).
+- **`repair.ts`** writes `status.yaml` directly (two places); a repaired record keeps what it had and gains `phase_since` at porch's next write. Stated in the review; not changed.
+- **Collapse too.** Phase 3's tests close and reopen the architect row as well as filtering: content unmounts and returns.
+- **Focus isolation.** Phase 3 also checks focus events from inside the content (no row re-focus), and `LiveSession`'s extraction is its own commit.
+- **Composed browser case** keeps the real `AgentPane` over the fake PTY socket; only unrelated boundaries are stubbed. If that proves impossible, it is reported as blocked, not weakened.
+- **Final verification** runs `apps/web`'s check-types, build and tests as well as the root build and tests (the root `npm test` covers `@cluesmith/codev` only).
+
 ## Risks and Mitigation
 
 | Risk | Probability | Impact | Mitigation |
