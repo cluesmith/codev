@@ -1,7 +1,7 @@
 id: '2105'
 title: remote-messaging-the-machine-m
 protocol: aspir
-phase: verify
+phase: verified
 plan_phases:
   - id: grants
     title: Machine Manager grants, the coordinator's access and the data migration
@@ -33,7 +33,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:42:20.516Z'
-updated_at: '2026-12-19T14:27:44.018Z'
+updated_at: '2026-12-19T15:46:15.727Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -65,3 +65,5 @@ pr_history:
     branch: builder/aspir-2105
     created_at: '2026-12-18T19:32:29.199Z'
 pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
