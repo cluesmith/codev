@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   ATTENTION_CHANGES_SCHEMA,
+  ATTENTION_FOLLOWUP_SCHEMA,
   ATTENTION_LOG_SCHEMA,
   ATTENTION_REQUEST_DONE_SCHEMA,
   ATTENTION_REQUEST_TRACKED_SCHEMA,
@@ -46,7 +47,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 37;
+export const GLOBAL_CURRENT_VERSION = 38;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -941,22 +942,32 @@ export function runGlobalMigrations(
     log('[info] Added the conversation_record table (Spec 2410)');
   }
 
-  // Migration v37: the account's coordinator, where it may message every architect here, may message
+  // Migration v37: separate follow-up threads (Spec 2462), with no change to old rows or tables.
+  const v37 = db.prepare('SELECT version FROM _migrations WHERE version = 37').get();
+  if (!v37) {
+    db.transaction(() => {
+      db.exec(ATTENTION_FOLLOWUP_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (37)').run();
+    })();
+    log('[info] Added the Attention follow-up tables (Spec 2462)');
+  }
+
+  // Migration v38: the account's coordinator, where it may message every architect here, may message
   // the Machine Manager here too (Issue #2105). Data only: one role grant of mail, scope `manager`, at
   // most, beside the stored role grant to every architect; no table's shape changes (`scope` has no
   // CHECK). One transaction with its marker: a failure leaves neither the row nor the marker.
-  const v37 = db.prepare('SELECT version FROM _migrations WHERE version = 37').get();
-  if (!v37) {
+  const v38 = db.prepare('SELECT version FROM _migrations WHERE version = 38').get();
+  if (!v38) {
     const added = db.transaction(() => {
       const count = mirrorCoordinatorManagerGrant(db);
-      db.prepare('INSERT INTO _migrations (version) VALUES (37)').run();
+      db.prepare('INSERT INTO _migrations (version) VALUES (38)').run();
       return count;
     })();
     log(`[info] Gave the account's coordinator the Machine Manager beside every architect: ${added} grant(s) (Issue #2105)`);
   }
 }
 
-interface V37RoleMailRow {
+interface V38RoleMailRow {
   registration: string;
   mode: string;
   created_at: number;
@@ -964,7 +975,7 @@ interface V37RoleMailRow {
 }
 
 /**
- * Migration v37's body (Issue #2105): give the account's coordinator mail to the Machine Manager here
+ * Migration v38's body (Issue #2105): give the account's coordinator mail to the Machine Manager here
  * where a stored role grant lets it message every architect here, so a yes given before the bundle
  * named the Machine Manager covers it without asking again. Returns how many rows it wrote, 0 or 1.
  *
@@ -996,7 +1007,7 @@ export function mirrorCoordinatorManagerGrant(db: Database.Database): number {
        WHERE subject = 'coordinator' AND capability = 'mail' AND scope IN ('every-architect', 'all')
        ORDER BY updated_at DESC, scope ASC`,
     )
-    .all() as V37RoleMailRow[];
+    .all() as V38RoleMailRow[];
   if (sources.length === 0) return 0;
   const registration = sources[0].registration;
   const under = sources.filter((row) => row.registration === registration);

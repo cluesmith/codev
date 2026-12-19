@@ -381,7 +381,11 @@ export class CloudClient {
     const relayStated = this.options.relayStated();
     const { result, repeatedAt } = await this.call('POST', target, headers, request.payload, PEER_MAX_ANSWER_BYTES);
     const asked: RelayAsked = request.kind === 'query' ? { kind: 'query', expect: request.expect } : { kind: 'message' };
-    const answer = classifyRelayAnswer(result, { ...asked, relayStated });
+    const answer = classifyRelayAnswer(result, {
+      ...asked,
+      relayStated,
+      warn: (problem) => this.options.log('WARN', `Peer: Tower ${request.toTowerId}, query ${request.requestId}: ${problem}`),
+    });
     return repeatedAt === null ? { called: true, answer } : { called: true, answer, repeat: { at: repeatedAt } };
   }
 

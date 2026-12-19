@@ -161,6 +161,20 @@ owner asks to use it, run `afx attention init` and follow `codev/resources/decis
   A request the human has tracked is listed there under "Tracking"; it takes answers as before, and a
   new one brings it back to their open list.
 
+- **Keeping your own follow-up.** A follow-up is your promise, not a way to ask the human for a
+  word: if the human needs to decide or act, open an item. From your architect terminal, run
+  `afx attention follow --title "<title>" --owes "<what, and to whom>" [--due <time>] [--file <first text>]`.
+  It prints a reserved `followup.` id. Builders and the Machine Manager cannot open one. It sits
+  in Tracking with your name, the obligation, due time and latest news, never in the human's
+  open list or counts. Add news with `afx attention answer <followup-id> --file <file>`, without a number;
+  posts accumulate, including news after a reply from the human to your thread. If you set a
+  due time, Tower reminds you once through its inbox, including after restart; ended follow-ups
+  do not queue a reminder. End it with `afx attention done <followup-id>`; the human's Done also
+  ends it and sends you one line. The Machine Manager does not follow it. Read it with
+  `afx attention requests`, `afx attention tracked` or `afx attention show`; ended ones are kept in
+  `afx attention history`. Local and peer machine Attention list only active follow-up metadata,
+  not its thread. See the decision protocol for the full behavior.
+
 ## Closing the loop
 
 After a PR merges, two more read-only checks:

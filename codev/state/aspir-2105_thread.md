@@ -276,3 +276,13 @@ from revoking the Manager. Four targeted suites passed all 189 tests.
 Integrated main at 8af7d0dd5 (PR #2474, the dashboard notification fix)
 without conflicts. Dispatching the Dashboard workflow on the resulting PR
 head; no approval or PR merge action.
+
+## 2026-12-19: Follow-up merge and migration renumber
+
+Both Unit and Tunnel CI failures on db560e6e6 were the same stale peer
+contract assertion; 9d8b37864 corrects it, and the tunnel/peer selection
+passed 1,769 tests locally. Merged main after #2467 landed: its follow-up
+tables stay at v37, and the Manager grant runs afterward at v38. The relay
+logs one warning naming the peer Tower ID and query ID if a present manager
+field is unreadable, without including the untrusted field contents. An
+absent field from an older Tower does not warn.

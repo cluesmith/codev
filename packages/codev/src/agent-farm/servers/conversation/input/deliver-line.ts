@@ -47,7 +47,7 @@
  * an operator passed the lock nothing is taken out: the box may hold the operator's text.
  */
 
-import { IMAGE_ATTACH_WAIT_MS, lineIsPasted, type LineStatus } from '@cluesmith/codev-types';
+import { ENDS_IN_AT_WORD, IMAGE_ATTACH_WAIT_MS, lineIsPasted, type LineStatus } from '@cluesmith/codev-types';
 import type { PtySession } from '../../../../terminal/pty-session.js';
 import { BRACKETED_PASTE, PASTE_CHUNK_GAP_MS, PASTE_ENTER_DELAY_MS, chunkForPty, framePieces } from '../../message-write.js';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead, watchBypasses, type BypassWatch } from '../../session-submit.js';
@@ -92,9 +92,6 @@ export interface FramedLine {
   /** Written as one bracketed paste rather than typed. */
   pasted: boolean;
 }
-
-/** Ends in a word starting with `@`, with nothing after it (detail 11). */
-const ENDS_IN_AT_WORD = /(?:^|\s)@\S*$/u;
 
 /** The Enter that sends the line, as its own write. */
 const ENTER = '\r';

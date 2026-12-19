@@ -22,6 +22,7 @@ vi.mock('../commands/send.js', () => ({
 const client = vi.hoisted(() => ({
   probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn(), getDecisionRequests: vi.fn(),
   trackDecisionRequest: vi.fn(), getMachineDecisions: vi.fn(), getAddressBook: vi.fn(), getAttentionHistory: vi.fn(),
+  openDecisionFollowup: vi.fn(), endDecisionFollowup: vi.fn(),
 }));
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
@@ -29,7 +30,7 @@ vi.mock('../lib/tower-client.js', async (importOriginal) => ({
 }));
 
 const {
-  answeredMessage, attentionAnswer, attentionRequests, attentionShow, attentionTrack, attentionTracked, renderRequests, renderThread,
+  answeredMessage, attentionAnswer, attentionDone, attentionFollow, attentionRequests, attentionShow, attentionTrack, attentionTracked, renderRequests, renderThread,
 } = await import('../commands/attention.js');
 
 let dir: string;
@@ -42,6 +43,8 @@ beforeEach(() => {
   client.answerDecision.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items: [] } } });
   client.getDecisionThread.mockReset();
   client.getDecisionRequests.mockReset();
+  client.openDecisionFollowup.mockReset();
+  client.endDecisionFollowup.mockReset();
   // Spec 2303: nothing logged here; what `show` prints of a closed item is spec-2303-history-command's.
   client.getAttentionHistory.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, entries: [], more: false } });
   client.trackDecisionRequest.mockReset();
@@ -138,6 +141,11 @@ describe('afx attention answer', () => {
     await expect(attentionAnswer({ id: 'main-1', number, answer: 'x' })).rejects.toThrow(
       `'${number}' is not a question's number; afx attention show main-1 lists them.`,
     );
+    expect(client.answerDecision).not.toHaveBeenCalled();
+  });
+
+  it('asks for the number when an item answer leaves it out', async () => {
+    await expect(attentionAnswer({ id: 'main-1', file: 'answer.md' })).rejects.toThrow("Give the question's number");
     expect(client.answerDecision).not.toHaveBeenCalled();
   });
 
@@ -389,7 +397,7 @@ describe('a request (Spec 2269)', () => {
     });
     const read = (...workspaces: MachineDecisionsReport['workspaces']) =>
       client.getMachineDecisions.mockResolvedValue({ ok: true, report: { generatedAt: at, workspaces } });
-    const LAST = 'Only running workspaces are read: a request tracked in a stopped one is listed again once it runs.';
+    const LAST = 'Only running workspaces are read: Tracking in a stopped workspace is listed again once it runs.';
     const thread = (started: string, ...words: string[]) => [
       '', `  Question 1 to main, ${started}:`, ...words.map((line) => `    ${line}`), '', "  main's answer to question 1, 2026-12-11 02:30 UTC:", '    Started.', '',
     ];
@@ -429,7 +437,7 @@ describe('a request (Spec 2269)', () => {
     it('says when there are none, and that stopped workspaces are not read', async () => {
       read(workspace('/w/one', [request('request.00000002', '2026-12-10 09:00 UTC', 'Not tracked.')], []));
       await attentionTracked();
-      expect(printed).toEqual(['No tracked requests.', LAST]);
+      expect(printed).toEqual(['No tracked requests or follow-ups.', LAST]);
     });
 
     it("says when Tower is older than tracking, and gives Tower's error otherwise", async () => {
@@ -492,5 +500,50 @@ describe('a request (Spec 2269)', () => {
       expect(client.getDecisionThread.mock.calls).toEqual([[workspacePath, ID]]);
       expect(printed[0]).toBe(`${ID} (open)`);
     });
+  });
+});
+
+describe('Spec 2462 architect follow-up commands', () => {
+  const id = 'followup.1a2b3c4d';
+  const success = { kind: 'verdict', status: 200, verdict: { ok: true, id } };
+
+  it('opens, posts with no number and ends from an architect terminal', async () => {
+    client.openDecisionFollowup.mockResolvedValue(success);
+    client.endDecisionFollowup.mockResolvedValue(success);
+    const file = path.join(dir, 'news.md');
+    fs.writeFileSync(file, 'News from the migration.\n');
+    const { runAgentFarm } = await import('../cli.js');
+    await runAgentFarm(['attention', 'follow', '--title', 'Migration check', '--owes', 'An update for the owner', '--due', '2026-12-18T17:00:00Z']);
+    await runAgentFarm(['attention', 'answer', id, '--file', file]);
+    await runAgentFarm(['attention', 'done', id]);
+    expect(printed[0]).toBe(id);
+    expect(client.openDecisionFollowup).toHaveBeenCalledExactlyOnceWith('/w/one', {
+      from: 'main', title: 'Migration check', owes: 'An update for the owner', due: '2026-12-18T17:00:00Z',
+    });
+    expect(client.answerDecision).toHaveBeenCalledExactlyOnceWith('/w/one', { id, from: 'main', answer: 'News from the migration.' });
+    expect(client.endDecisionFollowup).toHaveBeenCalledExactlyOnceWith('/w/one', { id, from: 'main' });
+  });
+
+  it.each(['builder-aspir-1', 'manager', 'architect'])('refuses to open or end from %s', async (from) => {
+    sender.from = from;
+    await expect(attentionFollow({ title: 'A title', owes: 'Some work' })).rejects.toThrow(/architect.*terminal/);
+    await expect(attentionDone({ id })).rejects.toThrow(/architect.*terminal/);
+    expect(client.openDecisionFollowup).not.toHaveBeenCalled();
+    expect(client.endDecisionFollowup).not.toHaveBeenCalled();
+  });
+
+  it('gives a useful refusal for positional news or a question number, and prints the ended thread', async () => {
+    await expect(attentionAnswer({ id, number: '1', file: 'some.md' })).rejects.toThrow(/without a question number/);
+    await expect(attentionAnswer({ id, number: 'Positional news' })).rejects.toThrow(/--file/);
+    const at = '2026-12-18T17:00:00.000Z';
+    client.getDecisionThread.mockResolvedValue({ kind: 'verdict', status: 200, verdict: {
+      ok: true, thread: { id, open: false, qa: [], followup: {
+        id, title: 'Migration check', architect: 'ops', owes: 'An update', openedAt: at, dueAt: null, endedAt: at, latestNewsAt: at,
+        posts: [{ kind: 'news', markdown: 'It finished.', at }],
+      } },
+    } });
+    await attentionShow({ id });
+    expect(printed.join('\n')).toContain(`${id} (ended): Migration check`);
+    expect(printed.join('\n')).toContain('It finished.');
   });
 });

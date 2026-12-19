@@ -1213,7 +1213,7 @@ function allowedOutcomes(source: AnswerSource): readonly PeerOutcome[] {
  * a reason the outcome does not have, and fields only a 200 carries (`detail`,
  * `duplicate`) when C answered, are dropped.
  */
-function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, source: AnswerSource): AnswerBody | null {
+function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, source: AnswerSource, warn?: (problem: string) => void): AnswerBody | null {
   if (!isMediaTypeJson(call.contentType) || call.body.length > PEER_MAX_ANSWER_BYTES) return null;
   const parsed = parseJsonObject(call.body);
   if (!parsed.ok || parsed.duplicateKeys) return null;
@@ -1277,6 +1277,7 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
     // reads that as too old without losing the readable addresses and reads.
     const manager = discoveredManagerOf(body.manager);
     if (manager !== null) out.manager = manager;
+    else if (body.manager !== undefined) warn?.('unreadable discovery manager field (invalid shape or unknown reach/reason); ignored');
   }
   return { answer: out as unknown as PeerAnswer, page: null };
 }
@@ -1311,7 +1312,7 @@ function cloudUnreachable(status: number | null): ClassifiedAnswer {
  * (Spec 2125): discovery's addresses, as before, or a read's page envelope, which lands in
  * `page` with its object unchecked.
  */
-export function classifyRelayAnswer(call: RelayCallResult, context: RelayAsked & { relayStated: boolean }): ClassifiedAnswer {
+export function classifyRelayAnswer(call: RelayCallResult, context: RelayAsked & { relayStated: boolean; warn?: (problem: string) => void }): ClassifiedAnswer {
   // A query names what it expects back: the `answered` branch is chosen by it, never guessed.
   if (context.kind === 'query' && !(PEER_QUERY_WHATS as readonly unknown[]).includes(context.expect)) {
     throw new Error(`classifyRelayAnswer: a query must name what it expects back, got ${JSON.stringify(context.expect)}`);
@@ -1320,7 +1321,7 @@ export function classifyRelayAnswer(call: RelayCallResult, context: RelayAsked &
 
   if (call.status === 200) {
     const asked: RelayAsked = context.kind === 'query' ? { kind: 'query', expect: context.expect } : { kind: 'message' };
-    const body = readAnswerBody(call, { decidedBy: 'receiver', ...asked });
+    const body = readAnswerBody(call, { decidedBy: 'receiver', ...asked }, context.warn);
     const size = call.body.length;
     if (body === null) {
       // R's status with a body that does not fit: treated as `tower-error`, and held.

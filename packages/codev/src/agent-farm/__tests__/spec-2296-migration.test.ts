@@ -18,10 +18,8 @@ const STEP = 35;
 const STEP_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
 const TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
 /** v36 (Spec 2410) runs after it, adding a table of its own, which this test leaves aside. */
-const NEXT_LOG = '[info] Added the conversation_record table (Spec 2410)';
-const NEXT_TABLE = 'conversation_record';
-/** And v37 (Issue #2105): data only, no table; with no role grant here it gives none. */
-const V37_LOG = '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)';
+const NEXT_LOGS = ['[info] Added the conversation_record table (Spec 2410)', '[info] Added the Attention follow-up tables (Spec 2462)', '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)'];
+const NEXT_TABLES = ['conversation_record', 'attention_followup', 'attention_followup_post'];
 
 let dir: string;
 let db: Database.Database;
@@ -65,8 +63,8 @@ afterEach(() => {
 });
 
 describe('Spec 2296 — migration v35 (Attention changes and notifications)', () => {
-  it('is not the newest step: v36 (Spec 2410) and v37 (Issue #2105) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 2);
+  it('is not the newest step: v36 (Spec 2410) and v37 (Spec 2462) and v38 (Issue #2105) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + NEXT_LOGS.length);
   });
 
   it('walks a v34 database to v35: it adds the five tables empty and touches no other', () => {
@@ -74,9 +72,9 @@ describe('Spec 2296 — migration v35 (Attention changes and notifications)', ()
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG, NEXT_LOG, V37_LOG]);
-    expect(markers()).toEqual(Array.from({ length: STEP + 2 }, (_, i) => i + 1));
-    expect(tableNames()).toEqual([...before, ...TABLES, NEXT_TABLE].sort());
+    expect(logs).toEqual([STEP_LOG, ...NEXT_LOGS]);
+    expect(markers()).toEqual(Array.from({ length: STEP + NEXT_LOGS.length }, (_, i) => i + 1));
+    expect(tableNames()).toEqual([...before, ...TABLES, ...NEXT_TABLES].sort());
     for (const table of TABLES) expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
     expect(db.prepare('SELECT workspace_path, item_id FROM attention_item').all()).toEqual([{ workspace_path: '/w/one', item_id: 'main-1' }]);

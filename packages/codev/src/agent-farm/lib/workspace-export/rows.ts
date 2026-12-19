@@ -49,6 +49,8 @@ export interface ExportSchema {
   attentionRequestDone: boolean;
   /** The kept log of Attention items (`attention_item` and its rows, v33, Spec 2303). */
   attentionLog: boolean;
+  /** Architect follow-ups and their posts (v37). */
+  attentionFollowups: boolean;
 }
 
 function columnsOf(db: Database.Database, table: string): string[] {
@@ -83,6 +85,7 @@ export function readExportSchema(db: Database.Database): ExportSchema {
     attentionThread: columnsOf(db, 'attention_thread').length > 0,
     attentionRequestDone: columnsOf(db, 'attention_request_done').length > 0,
     attentionLog: columnsOf(db, 'attention_item').length > 0,
+    attentionFollowups: columnsOf(db, 'attention_followup').length > 0,
   };
 }
 

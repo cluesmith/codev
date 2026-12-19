@@ -904,9 +904,10 @@ function formatImportedConversations(imported: ImportedConversations | null): st
  * Spec 2303: what removal keeps, before it and after it. Only questions asked on items that closed
  * before the history was kept have neither an item nor a request to count.
  */
-function formatAttentionKept({ name, items, requests }: AttentionKept): string {
-  if (items === 0 && requests === 0) return 'Kept: the questions and answers on its Attention items. They are not deleted.';
-  return `Kept: its Attention history, ${plural(items, 'item')} and ${plural(requests, 'request')}. It is not deleted. `
+function formatAttentionKept({ name, items, requests, followups }: AttentionKept): string {
+  if (items === 0 && requests === 0 && !followups) return 'Kept: the questions and answers on its Attention items. They are not deleted.';
+  const extra = followups ? `, plus ${plural(followups, 'follow-up')}` : '';
+  return `Kept: its Attention history, ${plural(items, 'item')} and ${plural(requests, 'request')}${extra}. It is not deleted. `
     + `Read it with: afx attention history --workspace ${shellWord(name)}`;
 }
 

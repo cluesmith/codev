@@ -1,9 +1,9 @@
 /**
- * Issue #2105, migration v37: the account's coordinator, where a stored role grant lets it message
+ * Issue #2105, migration v38: the account's coordinator, where a stored role grant lets it message
  * every architect here, is given the Machine Manager here too, so a yes given before the bundle named
  * it covers it without asking again. Data only: no table's shape changes.
  *
- * Driven through the real production runner against a database at v36 (Spec 2410's step, the newest
+ * Driven through the real production runner against a database at v37 (Spec 2462's step, the newest
  * before it), and through its body, `mirrorCoordinatorManagerGrant`, run twice.
  */
 
@@ -20,7 +20,7 @@ import { coordinatorView } from '../peer/consent.js';
 import { MACHINE_MANAGER_RECIPIENT, matchGrant, type GrantWorld } from '../peer/grants.js';
 import { listingScope } from '../peer/peer-list.js';
 
-const STEP = 37;
+const STEP = 38;
 const logOf = (n: number) => `[info] Gave the account's coordinator the Machine Manager beside every architect: ${n} grant(s) (Issue #2105)`;
 
 const T0 = Date.UTC(2026, 9, 1, 9, 0, 0, 0);
@@ -45,8 +45,8 @@ function migrate(): void {
   runGlobalMigrations(db, { log: (m) => logs.push(m), runDir: join(dir, 'run') });
 }
 
-/** A database at v36: today's shape (v37 changes none), every marker up to 36. */
-function buildV36(): void {
+/** A database at v37: today's shape (v38 changes none), every marker up to 37. */
+function buildV37(): void {
   db.exec(GLOBAL_SCHEMA);
   db.exec(`CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`);
   for (let v = 1; v < STEP; v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
@@ -114,7 +114,7 @@ function everythingElse(): unknown {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'spec-2105-v37-'));
+  dir = mkdtempSync(join(tmpdir(), 'spec-2105-v38-'));
   db = new Database(join(dir, 'global.db'));
   logs = [];
 });
@@ -124,13 +124,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Manager)', () => {
+describe('Issue #2105 — migration v38 (the coordinator reaches the Machine Manager)', () => {
   it('is the newest step', () => {
     expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
   });
 
   it('a role grant to every architect, delivered: one manager twin with its mode, registration and times', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect', created_at: T0, updated_at: T0 + MIN });
     const before = rows();
     const other = everythingElse();
@@ -144,14 +144,14 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   });
 
   it('a role grant to every architect, held: the twin is held', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect', mode: 'hold' });
     migrate();
     expect(managerRows()).toEqual([twin('hold', REG, T0, T0)]);
   });
 
   it('a role grant to everything alone: the twin, since everything covers every architect too', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'all', mode: 'hold', created_at: T0 + MIN, updated_at: T0 + 2 * MIN });
     migrate();
     expect(logs).toEqual([logOf(1)]);
@@ -159,7 +159,7 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   });
 
   it('both under one registration in different modes: one twin, hold wins, its times span both', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect', mode: 'deliver', created_at: T0 + MIN, updated_at: T0 + 3 * MIN });
     put({ scope: 'all', mode: 'hold', created_at: T0, updated_at: T0 + 2 * MIN });
     const before = rows();
@@ -170,7 +170,7 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   });
 
   it('both under two registrations: the twin goes under the more recently updated one, with its mode and times alone', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect', mode: 'deliver', registration: OLDER, created_at: T0 + MIN, updated_at: T0 + 5 * MIN });
     put({ scope: 'all', mode: 'hold', registration: REG, created_at: T0, updated_at: T0 + 2 * MIN });
     migrate();
@@ -178,7 +178,7 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   });
 
   it('a role manager grant already stored: nothing written, nothing changed', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect' });
     put({ scope: 'manager', mode: 'hold', created_at: T0 - MIN, updated_at: T0 - MIN });
     const before = rows();
@@ -202,7 +202,7 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
     ['no grants at all', () => {}],
   ] as const) {
     it(`${label}: not a source, nothing written`, () => {
-      buildV36();
+      buildV37();
       seed();
       const before = rows();
       const other = everythingElse();
@@ -214,7 +214,7 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   }
 
   it('running it again writes nothing: no second log, and its body run again adds nothing', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect' });
     migrate();
     const after = rows();
@@ -226,7 +226,7 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   });
 
   it('its body alone, run twice on the same rows: 1, then 0', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect' });
     expect(mirrorCoordinatorManagerGrant(db)).toBe(1);
     expect(mirrorCoordinatorManagerGrant(db)).toBe(0);
@@ -234,16 +234,16 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   });
 
   it('is one transaction with its marker: a failure leaves neither the row nor the marker', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect' });
-    db.exec(`CREATE TRIGGER fail_v37 BEFORE INSERT ON _migrations WHEN NEW.version = ${STEP} BEGIN SELECT RAISE(ABORT, 'v37 marker refused'); END`);
-    expect(() => migrate()).toThrow(/v37 marker refused/);
+    db.exec(`CREATE TRIGGER fail_v38 BEFORE INSERT ON _migrations WHEN NEW.version = ${STEP} BEGIN SELECT RAISE(ABORT, 'v38 marker refused'); END`);
+    expect(() => migrate()).toThrow(/v38 marker refused/);
     expect(managerRows()).toEqual([]);
     expect(db.prepare('SELECT version FROM _migrations WHERE version = ?').get(STEP)).toBeUndefined();
   });
 
   it("a yes given before: the coordinator then reaches the Machine Manager, and the sentence keeps the yes's date", () => {
-    buildV36();
+    buildV37();
     const yes = T0 + 7 * MIN;
     for (const [capability, scope] of [['mail', 'every-architect'], ['read', ''], ['read-decisions', '']] as const) {
       put({ capability, scope, created_at: yes, updated_at: yes });
@@ -262,7 +262,7 @@ describe('Issue #2105 — migration v37 (the coordinator reaches the Machine Man
   });
 
   it('a grant stored with no answer recorded keeps its date too: the twin is never later than its sources', () => {
-    buildV36();
+    buildV37();
     put({ scope: 'every-architect', created_at: T0, updated_at: T0 + MIN });
     put({ capability: 'read', scope: '', created_at: T0, updated_at: T0 + 4 * MIN });
     const before = coordinatorAccess(db, REG).since;

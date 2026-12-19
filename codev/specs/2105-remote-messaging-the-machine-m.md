@@ -120,7 +120,7 @@ The coordinator's access covers the Machine Manager:
   default (`connecting`) is covered by reading, with nothing written. `afx peer coordinator allow`
   stores the four.
 - **A Tower that already answered yes is covered without being asked again.** One forward data
-  migration of global.db (version 36 → 37), in one transaction with its marker:
+  migration of global.db (version 37 → 38), in one transaction with its marker:
   - **Sources:** the stored role grants (`subject = 'coordinator'`) of mail to every architect
     here: scope `every-architect` or `all` (`all` covers every architect too, so a role that was
     given more is not given less).
@@ -354,7 +354,7 @@ merging `main`.
 - [ ] A discovery answer trimmed to the cap keeps `manager`; the answer reader accepts an answer
       carrying a top-level field it does not know (the path an older asker takes).
 - [ ] The Peers panel shows the new sentence, checked in a browser at phone width first.
-- [ ] No table's shape changes; `GLOBAL_CURRENT_VERSION` moves from 36 to 37 (or the next free
+- [ ] No table's shape changes; `GLOBAL_CURRENT_VERSION` moves from 37 to 38 (or the next free
       number after `main` is merged) for the data migration.
 - [ ] Existing tests pass, changed only where they assert what this spec changes: the Spec 2041
       refusals it removes (address, sender, `NOT_GRANTABLE`, `not-addressable`, the held-mail

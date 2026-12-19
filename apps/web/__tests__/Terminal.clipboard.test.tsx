@@ -88,6 +88,7 @@ vi.stubGlobal('ResizeObserver', class {
 // Import after mocks are set up
 import { Terminal } from '../src/components/Terminal.js';
 import { PasteImageTooLargeError, PasteImageUploadError } from '../src/lib/paste-image.js';
+import { NOT_ATTACHABLE } from '@cluesmith/codev-types';
 
 describe('Terminal clipboard handling (Issue #203, #252)', () => {
   let clipboardReadText: ReturnType<typeof vi.fn>;
@@ -274,13 +275,13 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
           getType: vi.fn().mockResolvedValue(mockBlob),
         },
       ]);
-      mockUploadPasteImage.mockRejectedValue(new PasteImageUploadError(415, 'Not an image: PNG, JPEG, GIF or WebP only'));
+      mockUploadPasteImage.mockRejectedValue(new PasteImageUploadError(415, NOT_ATTACHABLE));
 
       const handler = renderTerminal();
       handler(makeKeyEvent('v', { metaKey: true }));
 
       await vi.waitFor(() => {
-        expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]'));
+        expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining(`[Image upload failed: ${NOT_ATTACHABLE}]`));
       });
       expect(clipboardReadText).not.toHaveBeenCalled();
     });
@@ -320,7 +321,7 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
       Object.defineProperty(pasteEvent, 'clipboardData', {
         value: {
           items: [
-            { type: 'image/png', getAsFile: () => mockFile },
+            { kind: 'file', type: 'image/png', getAsFile: () => mockFile },
           ],
         },
       });
@@ -329,11 +330,46 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
       container!.dispatchEvent(pasteEvent);
 
       await vi.waitFor(() => {
-        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockFile, undefined, undefined); // no signal; no base: the page's own route (Issue #2401)
+        // No signal; no base: the page's own route (Issue #2401); an image without its name, as before (Issue #2460).
+        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockFile, undefined, undefined, undefined);
       });
       await vi.waitFor(() => {
         expect(mockPaste).toHaveBeenCalledWith('/tmp/codev-paste/paste-789.png');
       });
+    });
+
+    /** A native paste of these clipboard items; its preventDefault, to see whether the handler took it. */
+    function pasteItems(items: Array<{ kind: string; type: string; getAsFile: () => File | null }>): ReturnType<typeof vi.fn> {
+      const container = document.querySelector('.terminal-container');
+      expect(container).not.toBeNull();
+      const preventDefault = vi.fn();
+      const pasteEvent = new Event('paste', { bubbles: true }) as ClipboardEvent;
+      Object.defineProperty(pasteEvent, 'clipboardData', { value: { items } });
+      Object.defineProperty(pasteEvent, 'preventDefault', { value: preventDefault });
+      container!.dispatchEvent(pasteEvent);
+      return preventDefault;
+    }
+
+    it('Issue #2460: a PDF or a text file pasted is uploaded with its name, the terminal says a file is uploading, and its path is pasted', async () => {
+      const paper = new File(['%PDF-1.7'], 'paper.pdf', { type: 'application/pdf' });
+      // A file the browser gives no type: taken by its name, as the conversation view takes it.
+      const notes = new File(['# notes'], 'notes.md', { type: '' });
+      mockUploadPasteImage.mockResolvedValueOnce({ path: '/p/paste-1-paper.pdf' }).mockResolvedValueOnce({ path: '/p/paste-2-notes.md' });
+      render(<Terminal wsPath="/ws/terminal/test" />);
+      expect(pasteItems([{ kind: 'string', type: 'text/plain', getAsFile: () => null }, { kind: 'file', type: 'application/pdf', getAsFile: () => paper }])).toHaveBeenCalled();
+      await vi.waitFor(() => expect(mockPaste).toHaveBeenCalledWith('/p/paste-1-paper.pdf'));
+      expect(pasteItems([{ kind: 'file', type: '', getAsFile: () => notes }])).toHaveBeenCalled();
+      await vi.waitFor(() => expect(mockPaste).toHaveBeenCalledWith('/p/paste-2-notes.md'));
+      expect(mockUploadPasteImage.mock.calls).toEqual([[paper, undefined, undefined, 'paper.pdf'], [notes, undefined, undefined, 'notes.md']]);
+      expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Uploading file...]'));
+      expect(mockWrite).not.toHaveBeenCalledWith(expect.stringContaining('[Uploading image...]'));
+    });
+
+    it('Issue #2460: a file not on the list (a Word file) is not taken: the paste goes on as the browser\'s own', () => {
+      const letter = new File(['PK'], 'letter.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+      render(<Terminal wsPath="/ws/terminal/test" />);
+      expect(pasteItems([{ kind: 'file', type: letter.type, getAsFile: () => letter }])).not.toHaveBeenCalled();
+      expect(mockUploadPasteImage).not.toHaveBeenCalled();
     });
 
     it('does not preventDefault when image-type item yields null from getAsFile()', () => {
@@ -347,7 +383,7 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
       Object.defineProperty(pasteEvent, 'clipboardData', {
         value: {
           items: [
-            { type: 'image/png', getAsFile: () => null },
+            { kind: 'file', type: 'image/png', getAsFile: () => null },
           ],
         },
       });
@@ -371,7 +407,7 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
       Object.defineProperty(pasteEvent, 'clipboardData', {
         value: {
           items: [
-            { type: 'text/plain', getAsFile: () => null },
+            { kind: 'string', type: 'text/plain', getAsFile: () => null },
           ],
         },
       });

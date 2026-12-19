@@ -1,17 +1,29 @@
 /**
- * The box's images (Spec 2337 R3): the strip of thumbnails above the text, and the attach button at the
+ * The box's files (Spec 2337 R3; Issue #2460): the strip above the text, and the attach button at the
  * start of the box's row.
  *
- * - **The strip** (R3.6, R6.2): each image in the order attached, at most 64 px on its long side, named
- *   by its position ("Image 1 of 2"), with a remove control in every state; "Uploading" while its
- *   request runs; "Not uploaded", the reason and **Try again** when it failed.
- * - **The button** (R3.2, R3.8): the device's own picker for images, more than one at a time (on a phone:
- *   photos, camera, files). Always drawn in its place; enabled only while images may be attached, and
- *   otherwise described with why. At least 44 px on a phone.
+ * - **The strip** (R3.6, R6.2): each file in the order attached, with a remove control in every state;
+ *   "Uploading" while its request runs; "Not uploaded", the reason and **Try again** when it failed. An
+ *   image is its thumbnail, at most 64 px on its long side, named by its place among the images ("Image
+ *   1 of 2"). A document is its name and size in the strip's own small type, named by its name, and never
+ *   drawn (Issue #2460).
+ * - **The button** (R3.2, R3.8): the device's own picker for the files the list takes, more than one at a
+ *   time (on a phone: photos, camera, files). Always drawn in its place; enabled only while files may be
+ *   attached, and otherwise described with why. At least 44 px on a phone.
  */
 
 import { useId, useRef, type ChangeEvent } from 'react';
-import { IMAGE_ACCEPT, imagePosition, type Attachment } from './attachments.js';
+import { IMAGE_ACCEPT, imagePosition, sizeText, whatHeld, type Attachment } from './attachments.js';
+
+/** A document's name and size (Issue #2460): in the strip, and in a line sent. Never drawn. */
+export function FileChip({ name, size }: { name: string; size: number | null }) {
+  return (
+    <span className="cv-attachment-file" title={name}>
+      <span className="cv-attachment-file-name">{name}</span>
+      {size !== null && <span className="cv-attachment-file-size">{sizeText(size)}</span>}
+    </span>
+  );
+}
 
 export interface AttachmentsProps {
   attachments: readonly Attachment[];
@@ -21,20 +33,25 @@ export interface AttachmentsProps {
 
 export function Attachments({ attachments, remove, retry }: AttachmentsProps) {
   if (attachments.length === 0) return null;
-  const count = attachments.length;
+  const images = attachments.filter(item => item.kind === 'image');
   return (
-    // `data-codev-unsent`: pictures not yet sent, which a reload for a new build waits on (Issue #2375).
-    <ul className="cv-attachments" aria-label="Attached images" data-codev-unsent="">
-      {attachments.map((item, index) => {
-        const position = imagePosition(index, count);
+    // `data-codev-unsent`: files not yet sent, which a reload for a new build waits on (Issue #2375).
+    <ul className="cv-attachments" aria-label={`Attached ${whatHeld(attachments).many}`} data-codev-unsent="">
+      {attachments.map(item => {
+        const sameName = item.kind === 'document'
+          ? attachments.filter(other => other.kind === 'document' && other.name === item.name)
+          : [];
+        const position = item.kind === 'image' ? imagePosition(images.indexOf(item), images.length) : sameName.length > 1 ? `${item.name} (${sameName.indexOf(item) + 1} of ${sameName.length})` : item.name;
         return (
-          <li key={item.id} className="cv-attachment" data-state={item.state}>
+          <li key={item.id} className="cv-attachment" data-state={item.state} data-kind={item.kind}>
             <span className="cv-attachment-main">
-              <img className="cv-attachment-thumb" src={item.preview} alt={position} title={item.name} />
+              {item.kind === 'image'
+                ? <img className="cv-attachment-thumb" src={item.preview} alt={position} title={item.name} />
+                : <FileChip name={item.name} size={item.file.size} />}
               <button
                 type="button"
                 className="cv-control cv-attachment-remove"
-                aria-label={`Remove ${position.toLowerCase()}`}
+                aria-label={`Remove ${item.kind === 'image' ? position.toLowerCase() : position}`}
                 title="Remove"
                 onClick={() => remove(item.id)}
               >
@@ -47,7 +64,12 @@ export function Attachments({ attachments, remove, retry }: AttachmentsProps) {
             {item.state === 'failed' && (
               <span className="cv-attachment-state cv-attachment-failed">
                 <span>Not uploaded: {item.reason}</span>
-                <button type="button" className="cv-control" aria-label={`Try again: ${position.toLowerCase()}`} onClick={() => retry(item.id)}>
+                <button
+                  type="button"
+                  className="cv-control"
+                  aria-label={`Try again: ${item.kind === 'image' ? position.toLowerCase() : position}`}
+                  onClick={() => retry(item.id)}
+                >
                   Try again
                 </button>
               </span>
@@ -60,7 +82,7 @@ export function Attachments({ attachments, remove, retry }: AttachmentsProps) {
 }
 
 export interface AttachButtonProps {
-  /** Why images cannot be attached now (R3.8), or null when they can. */
+  /** Why files cannot be attached now (R3.8), or null when they can. */
   unavailable: string | null;
   attach(files: File[]): void;
 }
@@ -79,8 +101,8 @@ export function AttachButton({ unavailable, attach }: AttachButtonProps) {
       <button
         type="button"
         className="cv-control cv-input-attach"
-        aria-label="Attach an image"
-        title={unavailable ?? 'Attach an image'}
+        aria-label="Attach a file"
+        title={unavailable ?? 'Attach a file'}
         aria-describedby={unavailable === null ? undefined : describedBy}
         disabled={unavailable !== null}
         onClick={() => picker.current?.click()}

@@ -42,6 +42,7 @@ import {
   PEER_READ_SCREEN_PATTERN,
   PEER_READ_STRING_BOUNDS,
   PEER_READ_STUCK_CAUSES,
+  isFollowupLine,
   type MachineAgentsReport,
   type MachineDecisionsReport,
   type MachineHarnessQuota,
@@ -49,6 +50,7 @@ import {
   type PeerAgentsRead,
   type PeerAgentState,
   type PeerDecisionsRead,
+  type PeerDecisionFollowup,
   type PeerMachineAgent,
   type PeerMachineRead,
   type PeerNeedsInput,
@@ -93,6 +95,8 @@ export interface PeerReadSources {
    * the log cannot be read, which fails the read: never an empty record.
    */
   attentionLog(workspacePaths: readonly string[], since: number): AttentionLogRecord[];
+  /** Spec 2462: active follow-up summaries only, keyed as the workspace read is. */
+  followups?(workspacePaths: readonly string[]): ReadonlyMap<string, readonly PeerDecisionFollowup[]> | undefined;
   /**
    * The workspace a read's `workspace` names here, as a message's address would find it: a running
    * one first, then one on record. `null` when none answers to the name.
@@ -140,6 +144,8 @@ export function fitsReadString(kind: PeerReadStringKind, text: string): boolean 
   if (length < bound.min || length > bound.max || holdsExcludedCodePoint(text)) return false;
   if (kind === 'screen') return PEER_READ_SCREEN_PATTERN.test(text);
   if (kind === 'account-key') return PEER_READ_ACCOUNT_KEY_PATTERN.test(text);
+  if (kind === 'followup-id') return /^followup\.[a-f0-9]{8}$/.test(text);
+  if (kind === 'followup-title' || kind === 'followup-owes') return isFollowupLine(text, bound.max);
   return kind !== 'instant' || (PEER_READ_INSTANT_PATTERN.test(text) && namesARealTime(text));
 }
 
@@ -534,6 +540,7 @@ export function projectDecisions(
   report: MachineDecisionsReport,
   workspacePath: string | null = null,
   log?: ReadonlyMap<string, AttentionLogRecord>,
+  followups?: ReadonlyMap<string, readonly PeerDecisionFollowup[]>,
 ): PeerReadResult {
   const since = ownWordsSince(report.generatedAt);
   const raw: PeerDecisionsRead = {
@@ -543,6 +550,8 @@ export function projectDecisions(
       .map((w) => {
         const record = log?.get(w.path);
         if (log !== undefined && record === undefined) throw new Error('reads: the Attention log was not read for a workspace of the decisions read');
+        const commitments = followups?.get(w.path);
+        if (followups !== undefined && commitments === undefined) throw new Error('reads: follow-ups were not read for a workspace of the decisions read');
         return {
           path: w.path,
           name: w.name,
@@ -565,6 +574,7 @@ export function projectDecisions(
                   };
                 }),
           ...(record === undefined ? {} : { ownWords: ownWordsFrom(record.pageRulings, since) }),
+          ...(commitments === undefined ? {} : { followups: [...commitments].sort((a, b) => byteOrder(a.id, b.id)) }),
         };
       }),
   };
@@ -641,7 +651,8 @@ export async function buildProjection(sources: PeerReadSources, read: PeerReadNa
       const records = sources.attentionLog(listed.map((w) => w.path), ownWordsSince(report.generatedAt));
       if (records.length !== listed.length) throw new Error(`reads: the Attention log came for ${records.length} workspaces, not the ${listed.length} asked about`);
       const log = new Map(listed.map((w, i) => [w.path, records[i]] as const));
-      return { result: projectDecisions(report, workspacePath, log), fileVersions };
+      const followups = sources.followups?.(listed.map((w) => w.path));
+      return { result: projectDecisions(report, workspacePath, log, followups), fileVersions };
     }
     case 'quota': {
       // Machine-wide: it has no workspaces to narrow to.
@@ -666,14 +677,15 @@ const CURSOR_PATH_PREFIX_BYTES = 96;
 const CURSOR_NAME_PREFIX_BYTES = 48;
 // `quota` is one page and has no cursor; its code is held so no other read takes it.
 const CURSOR_READ_CODES: Readonly<Record<PeerReadName, number>> = { machine: 0, agents: 1, decisions: 2, quota: 3 };
-const CURSOR_INNER_CODES = { none: 0, architect: 1, builder: 2, item: 3 } as const;
+const CURSOR_INNER_CODES = { none: 0, architect: 1, builder: 2, item: 3, followup: 4 } as const;
 
 /** An entry inside a workspace: an architect or builder by its order key, or a decision item by its position. */
-type InnerKey = { kind: 'architect' | 'builder'; name: string } | { kind: 'item'; position: number };
+type NamedInnerKind = 'architect' | 'builder' | 'followup';
+type InnerKey = { kind: NamedInnerKind; name: string } | { kind: 'item'; position: number };
 
 /** An entry inside a workspace, with the list of the workspace that holds it. */
 interface InnerEntry {
-  list: 'agents' | 'architects' | 'builders' | 'items';
+  list: 'agents' | 'architects' | 'builders' | 'items' | 'followups';
   key: InnerKey;
   value: unknown;
 }
@@ -688,7 +700,7 @@ export interface CursorPosition {
   /** The last entry sent inside it; null when the workspace was sent whole. */
   inner:
     | null
-    | { kind: 'architect' | 'builder'; hash: Buffer; prefix: Buffer }
+    | { kind: NamedInnerKind; hash: Buffer; prefix: Buffer }
     /** A decision item: its position, and the first 16 bytes of the SHA-256 of its file's version. */
     | { kind: 'item'; position: number; version: Buffer };
 }
@@ -813,7 +825,7 @@ export function openCursor(
   }
   if (parsed.read !== CURSOR_READ_CODES[query.read] || !parsed.filter.equals(filterHash(query.workspace))) return { ok: false, detail: CURSOR_OTHER_READ };
   const inner = parsed.position.inner;
-  if (inner !== null && (inner.kind === 'item') !== (query.read === 'decisions')) return { ok: false, detail: CURSOR_NOT_MADE_HERE };
+  if (inner !== null && (inner.kind === 'item' || inner.kind === 'followup') !== (query.read === 'decisions')) return { ok: false, detail: CURSOR_NOT_MADE_HERE };
   if (Math.abs(query.now - parsed.issued * 1000) > READ_CURSOR_TTL_MS) return { ok: false, detail: CURSOR_STALE };
   return { ok: true, position: parsed.position };
 }
@@ -836,8 +848,9 @@ function parseCursorRecord(record: Buffer): { read: number; filter: Buffer; issu
       break;
     case CURSOR_INNER_CODES.architect:
     case CURSOR_INNER_CODES.builder:
+    case CURSOR_INNER_CODES.followup:
       inner = {
-        kind: code === CURSOR_INNER_CODES.architect ? 'architect' : 'builder',
+        kind: code === CURSOR_INNER_CODES.architect ? 'architect' : code === CURSOR_INNER_CODES.builder ? 'builder' : 'followup',
         hash: reader.take(CURSOR_HASH_BYTES),
         prefix: reader.prefix(CURSOR_NAME_PREFIX_BYTES),
       };
@@ -853,7 +866,7 @@ function parseCursorRecord(record: Buffer): { read: number; filter: Buffer; issu
 const INNER_LISTS: Readonly<Record<PeerReadName, ReadonlyArray<InnerEntry['list']>>> = {
   machine: ['agents'],
   agents: ['architects', 'builders'],
-  decisions: ['items'],
+  decisions: ['items', 'followups'],
   quota: [],
 };
 
@@ -869,7 +882,11 @@ function innerEntries(read: PeerReadName, workspace: WorkspaceJson): InnerEntry[
       ];
     case 'decisions': {
       const items = workspace.items as unknown[] | null;
-      return items === null ? [] : items.map((item, position) => ({ list: 'items', key: { kind: 'item', position }, value: item }));
+      const followups = (workspace.followups as PeerDecisionFollowup[] | undefined) ?? [];
+      return [
+        ...(items ?? []).map((item, position): InnerEntry => ({ list: 'items', key: { kind: 'item', position }, value: item })),
+        ...followups.map((followup): InnerEntry => ({ list: 'followups', key: { kind: 'followup', name: followup.id }, value: followup })),
+      ];
     }
     case 'quota':
       return [];
@@ -879,18 +896,18 @@ function innerEntries(read: PeerReadName, workspace: WorkspaceJson): InnerEntry[
 /** A workspace with its inner lists emptied (a list that is null stays null), to fill with some of its entries. */
 function emptied(read: PeerReadName, workspace: WorkspaceJson): WorkspaceJson {
   const out: WorkspaceJson = { ...workspace };
-  for (const list of INNER_LISTS[read]) out[list] = out[list] === null ? null : [];
+  for (const list of INNER_LISTS[read]) if (out[list] !== undefined) out[list] = out[list] === null ? null : [];
   return out;
 }
 
-const INNER_KIND_RANK = { architect: 0, builder: 1, item: 2 } as const;
+const INNER_KIND_RANK = { architect: 0, builder: 1, item: 2, followup: 3 } as const;
 const MAIN = utf8Bytes('main');
 
 /**
  * Does `entry` come at or after the gone entry a cursor names by its kind and prefix? In the order
  * of the workspace's entries: architects (`main` first, then by name), then builders by id.
  */
-function atOrAfter(entry: InnerKey, gone: { kind: 'architect' | 'builder'; prefix: Buffer }): boolean {
+function atOrAfter(entry: InnerKey, gone: { kind: NamedInnerKind; prefix: Buffer }): boolean {
   if (entry.kind === 'item') return false;
   if (entry.kind !== gone.kind) return INNER_KIND_RANK[entry.kind] > INNER_KIND_RANK[gone.kind];
   const name = utf8Bytes(entry.name);
@@ -1152,6 +1169,7 @@ function joinKeyOf(list: InnerEntry['list'], entry: unknown): string {
     case 'architects':
       return (entry as { name: string }).name;
     case 'builders':
+    case 'followups':
       return (entry as { id: string }).id;
     case 'items':
       throw new Error('reads: decision items join by position, not by key');
@@ -1184,6 +1202,7 @@ function mergeKeyed<T>(held: readonly T[], more: readonly T[], keyOf: (entry: T)
 function appendInner(read: PeerReadName, held: WorkspaceJson, more: WorkspaceJson): WorkspaceJson {
   const out: WorkspaceJson = { ...held };
   for (const list of INNER_LISTS[read]) {
+    if (held[list] === undefined && more[list] === undefined) continue;
     const before = held[list] as unknown[] | null;
     const after = more[list] as unknown[] | null;
     if (list === 'items') out[list] = before === null ? after : after === null ? before : [...before, ...after];
@@ -1200,6 +1219,9 @@ function orderJoined(read: PeerReadName, object: Json): void {
     if (read === 'agents') {
       (workspace.architects as Array<{ name: string }>).sort((a, b) => architectOrder(a.name, b.name));
       (workspace.builders as Array<{ id: string }>).sort((a, b) => byteOrder(a.id, b.id));
+    }
+    if (read === 'decisions') {
+      (workspace.followups as PeerDecisionFollowup[] | undefined)?.sort((a, b) => byteOrder(a.id, b.id));
     }
   }
   if (read === 'machine') {

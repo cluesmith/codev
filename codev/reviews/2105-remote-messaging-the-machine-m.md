@@ -6,7 +6,7 @@ An architect or the Machine Manager on one of a person's Towers can now write to
 Manager on another (`afx send afx://<tower>/manager "…"`) and get its answer back. It works under
 a new `manager` grant that no other grant covers, or under the account's coordinator, whose access
 now includes the Machine Manager. Five plan phases (grants, receiver, sender, words, e2e) plus this
-review. A data-only migration (global.db 36 → 37) carries an earlier yes to the coordinator, and a
+review. A data-only migration (global.db 37 → 38) carries an earlier yes to the coordinator, and a
 Tower too old to carry the address is named (`peer-too-old`), never silently bypassed.
 
 ## Spec Compliance
@@ -54,7 +54,7 @@ Tower too old to carry the address is named (`peer-too-old`), never silently byp
       top-level field (receiver; unit 19).
 - [x] The Peers panel shows the new sentence, in a browser at phone width first, then desktop,
       beside main's (review; screenshots below).
-- [x] No table's shape changes; `GLOBAL_CURRENT_VERSION` 36 → 37 (main took no migration)
+- [x] No table's shape changes; `GLOBAL_CURRENT_VERSION` 37 → 38 (after Spec 2462’s v37)
       (grants).
 - [x] Existing tests pass, changed only where they assert what the spec changes (every phase). One
       e2e assertion changed: `peer-coordinator.e2e.test.ts` read `afx peer grants` as one role row;
@@ -64,7 +64,7 @@ Tower too old to carry the address is named (`peer-too-old`), never silently byp
 ### Going back a version (scenario 21)
 
 The installed package was main's 7ae6d677f (`afx tower status` prints the commit), global.db
-version 36, the build just before this one. This build seeded a scratch `global.db` (v37, a Tower
+version 36, the build just before this one. This build seeded a scratch `global.db` (then v37, a Tower
 `manager` grant and a role one). The older build's own Tower and CLI then ran against it, on a
 scratch directory and port.
 
@@ -237,7 +237,7 @@ No review per plan phase (ASPIR's default).
 - Routed: cold — arch.md section 10, new subsection "The Machine Manager over the wire (Issue
   #2105)": the payload address, the `manager` scope and that no other covers it, the Machine
   Manager's outbox rows, `peer-too-old` inferred from an older answer, discovery's top-level
-  field, migration v37 and what the build before does with it.
+  field, migration v38 and what the build before does with it.
 - Hot (`arch-critical.md`): no change. It is at its cap of ten facts, and none of this is
   cross-cutting enough to displace one; the machine-scope fact it carries already covers the
   Machine Manager's NULL workspace.

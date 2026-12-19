@@ -919,7 +919,7 @@ describe("Issue #2105: a discovery answer's manager", () => {
     { reach: 'no', reason: 'no-grant' },
     { reach: 'no', reason: 'no-such-agent' },
   ];
-  const answeredWith = (extra: Record<string, unknown>) =>
+  const answeredWith = (extra: Record<string, unknown>, warn?: (problem: string) => void) =>
     classifyRelayAnswer(
       {
         answered: true,
@@ -928,7 +928,7 @@ describe("Issue #2105: a discovery answer's manager", () => {
         outcomeHeader: 'answered',
         body: utf8(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [], ...extra })),
       },
-      query,
+      { ...query, warn },
     );
 
   it.each(values.map((value) => [JSON.stringify(value), value] as const))('writes %s after reads, and reads it back', (_label, value) => {
@@ -961,7 +961,9 @@ describe("Issue #2105: a discovery answer's manager", () => {
   });
 
   it('is left absent when an older receiving Tower does not send it', () => {
-    const older = answeredWith({});
+    const warnings: string[] = [];
+    const older = answeredWith({}, (problem) => warnings.push(problem));
+    expect(warnings).toEqual([]);
     expect(older).toMatchObject({ decidedBy: 'receiver', outcome: 'answered' });
     expect(older.answer).not.toHaveProperty('manager');
   });
@@ -970,7 +972,9 @@ describe("Issue #2105: a discovery answer's manager", () => {
     expect(answeredWith({ manager: { reach: 'yes', live: false, later: 1 } }).answer).toMatchObject({ manager: { reach: 'yes', live: false } });
     expect((answeredWith({ manager: { reach: 'yes', live: false, later: 1 } }).answer as { manager: object }).manager).not.toHaveProperty('later');
     for (const bad of [null, 'yes', { reach: 'yes' }, { reach: 'yes', live: 'true' }, { reach: 'no' }, { reach: 'no', reason: 'later' }, { reach: 'maybe' }]) {
-      const answer = answeredWith({ manager: bad });
+      const warnings: string[] = [];
+      const answer = answeredWith({ manager: bad }, (problem) => warnings.push(problem));
+      expect(warnings).toEqual([expect.stringContaining('unreadable discovery manager field')]);
       expect(answer, JSON.stringify(bad)).toMatchObject({ decidedBy: 'receiver', outcome: 'answered' });
       expect(answer.answer).not.toHaveProperty('manager');
     }

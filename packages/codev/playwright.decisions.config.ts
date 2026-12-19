@@ -16,7 +16,7 @@
 
 import path from 'node:path';
 import { defineConfig } from '@playwright/test';
-import base, { DECISIONS_SUITE, FILE_VIEWER_SUITE, HISTORY_SUITE, KEYBOARD_SUITE, PASTE_LIMIT_SUITE, REFRESH_SUITE, REQUESTS_SUITE, SIZE_HOLDER_SUITE, TRACK_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
+import base, { DECISIONS_SUITE, FILE_VIEWER_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE, KEYBOARD_SUITE, PASTE_LIMIT_SUITE, REFRESH_SUITE, REQUESTS_SUITE, SIZE_HOLDER_SUITE, TRACK_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
 import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 // The Tower this config starts must share nothing with a live one, so refuse before it starts:
@@ -41,7 +41,7 @@ for (const name of ['CODEV_AGENT_FARM_DIR', 'SHELLPER_SOCKET_DIR']) {
  * each other's items. They share one worker; a suite whose workspaces are all in the temp directory,
  * which the page leaves out, runs beside them.
  */
-const LISTED_SUITES = [DECISIONS_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, HISTORY_SUITE];
+const LISTED_SUITES = [DECISIONS_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE];
 const UNLISTED_SUITES = [WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE];
 
 export default defineConfig({

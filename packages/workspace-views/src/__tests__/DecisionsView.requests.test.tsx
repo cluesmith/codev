@@ -750,3 +750,26 @@ describe('an item whose id takes the request prefix', () => {
     expect(screen.getByText("This item's id begins request., which is kept for requests, so a question about it cannot be sent.")).toBeInTheDocument();
   });
 });
+
+it('puts a follow-up in Tracking without a request or question state, and keeps its reply draft on reread', async () => {
+  const followup = {
+    id: 'followup.00000001', architect: 'review', title: 'Check the migration', owes: 'Report to the owner',
+    openedAt: at('10:06'), dueAt: at('10:05'), latestNewsAt: at('10:06'), endedAt: null,
+    posts: [{ kind: 'news' as const, markdown: 'It ran.', at: at('10:06') }],
+  };
+  const requests = { ...requestsOf([]), followups: [followup] };
+  show(requests, [ITEM]);
+  const tracking = screen.getByText('Tracking', { selector: 'summary' }).closest('details')!;
+  tracking.open = true;
+  const card = within(tracking).getByRole('article', { name: followup.title });
+  expect(card).toHaveTextContent('review follows up');
+  expect(card).toHaveTextContent('Overdue:');
+  expect(card).toHaveTextContent('Latest news:');
+  expect(card.querySelector('.decisions-pending')).toBeNull();
+  expect(within(card).queryByRole('button', { name: 'Track' })).not.toBeInTheDocument();
+  expect(document.querySelector('.decisions-count')).toHaveTextContent(/^1 waiting$/);
+  const box = within(card).getByRole('textbox', { name: 'Reply to review' });
+  fireEvent.change(box, { target: { value: 'Please include the time.' } });
+  push({ ...requests, followups: [{ ...followup }] }, [ITEM]);
+  expect(box).toHaveValue('Please include the time.');
+});

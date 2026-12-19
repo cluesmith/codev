@@ -431,8 +431,8 @@ function rowCounts(rows: WorkspaceRows | null): string {
 }
 
 /** Spec 2303: the Attention history an import carries. */
-function attentionHistoryText({ items, requests }: { items: number; requests: number }): string {
-  return `its Attention history, ${plural(items, 'item')} and ${plural(requests, 'request')}`;
+function attentionHistoryText({ items, requests, followups }: { items: number; requests: number; followups?: number }): string {
+  return `its Attention history, ${plural(items, 'item')} and ${plural(requests, 'request')}${followups ? `, plus ${plural(followups, 'follow-up')}` : ''}`;
 }
 
 function planLines(plan: Plan, verb: string): string[] {

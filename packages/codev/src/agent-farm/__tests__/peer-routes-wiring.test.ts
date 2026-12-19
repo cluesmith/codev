@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { endFollowup, openFollowup } from '../db/attention-followups.js';
 import * as store from '../peer/store.js';
 import { handleRequest, type RouteContext } from '../servers/tower-routes.js';
 import { getInstances } from '../servers/tower-instances.js';
@@ -346,10 +347,19 @@ describe('the peer routes through handleRequest', () => {
     expect(read.body).toMatchObject({ read: 'decisions', unlisted: 0 });
     const decisions = read.body.decisions as { generatedAt: string; workspaces: Array<Record<string, unknown>> };
     // Issue #2449: the owner's own words from Tower's record of rulings (none in this database).
-    expect(decisions.workspaces).toEqual([{ path: workspace, name: 'codev', hasFile: false, items: null, ownWords: [] }]);
+    expect(decisions.workspaces).toEqual([{ path: workspace, name: 'codev', hasFile: false, items: null, ownWords: [], followups: [] }]);
 
+    const openedAt = '2026-12-18T17:00:00.000Z';
+    const now = Date.parse(openedAt);
+    const promise = { workspacePath: workspace, architect: 'main', title: 'Migration check', owes: 'Give a result', dueAt: null };
+    const active = openFollowup(holder.db, { ...promise, firstText: 'LOCAL_THREAD_ONLY' }, { now });
+    const ended = openFollowup(holder.db, promise, { now });
+    endFollowup(holder.db, { workspacePath: workspace, itemId: ended }, { architect: 'main' }, now);
     const narrowed = await call('GET', '/api/peer/read?read=decisions&workspace=codev');
-    expect((narrowed.body.decisions as typeof decisions).workspaces.map((w) => w.path)).toEqual([workspace]);
+    expect((narrowed.body.decisions as typeof decisions).workspaces).toEqual([{
+      path: workspace, name: 'codev', hasFile: false, items: null, ownWords: [],
+      followups: [{ id: active, architect: 'main', title: promise.title, owes: promise.owes, dueAt: null, openedAt, latestNewsAt: openedAt }],
+    }]);
     // Its own code, so a client tells it from a Tower without the route.
     expect(await call('GET', '/api/peer/read?read=decisions&workspace=nowhere')).toMatchObject({ status: 404, body: { error: 'NO_SUCH_AGENT' } });
     expect(await call('GET', '/api/peer/read?read=processes')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });

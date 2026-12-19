@@ -18,9 +18,9 @@ const TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text'
 /** v35 (Spec 2296) and v36 (Spec 2410) run after it, adding tables of their own, which this test leaves aside. */
 const NEXT_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
 const V36_LOG = '[info] Added the conversation_record table (Spec 2410)';
-/** v37 (Issue #2105) after it: data only, no table; with no role grant here it gives none. */
-const V37_LOG = '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)';
-const NEXT_TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications', 'conversation_record'];
+const V38_LOG = '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)';
+const V37_LOG = '[info] Added the Attention follow-up tables (Spec 2462)';
+const NEXT_TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications', 'conversation_record', 'attention_followup', 'attention_followup_post'];
 
 let dir: string;
 let db: Database.Database;
@@ -66,8 +66,8 @@ afterEach(() => {
 });
 
 describe('Spec 2303 — migration v34 (the kept log of Attention items)', () => {
-  it('is not the newest step: v35 (Spec 2296), v36 (Spec 2410) and v37 (Issue #2105) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 3);
+  it('is not the newest step: v35 (Spec 2296), v36 (Spec 2410) and v37 (Spec 2462) and v38 (Issue #2105) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 4);
   });
 
   it('walks a v33 database to v34: it adds the tables empty and changes no row', () => {
@@ -77,7 +77,7 @@ describe('Spec 2303 — migration v34 (the kept log of Attention items)', () => 
     const held = rows();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG, NEXT_LOG, V36_LOG, V37_LOG]);
+    expect(logs).toEqual([STEP_LOG, NEXT_LOG, V36_LOG, V37_LOG, V38_LOG]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 34').get()).toEqual({ n: 1 });
     expect(tableNames()).toEqual([...before, ...TABLES, ...NEXT_TABLES].sort());
     for (const table of TABLES) expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);

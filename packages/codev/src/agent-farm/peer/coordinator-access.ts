@@ -45,7 +45,7 @@ const ROLE_KEY = { subject: 'coordinator', peerTowerId: null, workspacePath: nul
  * mail to every architect here and to the Machine Manager here, delivered; the `machine` and
  * `agents` reads; the `decisions` read. What the role may do by default (Spec 2402), and what a yes
  * stores. A role that said yes before the Machine Manager was in it was given its `manager` grant
- * by migration v37.
+ * by migration v38.
  */
 export const COORDINATOR_BUNDLE: readonly BundleGrant[] = [
   { key: { ...ROLE_KEY, capability: 'mail', scope: 'every-architect' }, mode: 'deliver' },

@@ -54,7 +54,7 @@ Review phase, listed under Documentation Updates and the phase 5 notes.
 `afx peer grant <tower> manager [--hold]` and `afx peer revoke <tower> manager` work for a Tower
 and for `--coordinator`; no other scope covers the Machine Manager; the coordinator's bundle and
 every display of its sentence include the Machine Manager; an earlier yes is carried by migration
-v37.
+v38.
 
 #### Files to Create / Modify
 
@@ -87,8 +87,8 @@ v37.
   grant can name, if any repeat `GRANTABLE`'s list (checked by grep for "front door" / "--architects").
 - `packages/codev/src/agent-farm/servers/peer-routes.ts`: no logic change expected (grant and
   revoke are generic over targets; `roleHasDefault` stores the bundle first). Verified by test.
-- `packages/codev/src/agent-farm/db/migrations.ts`: `GLOBAL_CURRENT_VERSION` 36 → 37; migration
-  v37 as the spec states. `peer_grants`' primary key is (subject, peer_tower_id, capability,
+- `packages/codev/src/agent-farm/db/migrations.ts`: `GLOBAL_CURRENT_VERSION` 37 → 38; migration
+  v38 as the spec states. `peer_grants`' primary key is (subject, peer_tower_id, capability,
   workspace_path, scope, architect), without `registration`, so the role has at most one
   `every-architect`, one `all` and one `manager` row. The body, in one transaction with its marker:
   read the role's mail rows with scope `every-architect` or `all`; if none, or a role `manager` row
@@ -130,13 +130,13 @@ Tests:
 
 - [ ] The `manager` scope in types and store; grants, revoke and readback.
 - [ ] The bundle's fourth grant and the composed may sentence everywhere it is printed.
-- [ ] Migration v37 with its log line.
+- [ ] Migration v38 with its log line.
 - [ ] Tests for this phase.
 
 #### Acceptance Criteria
 
 - [ ] Success criteria (spec): never widened; revoke alone; the migration criterion; the coordinator
-      words criterion; no shape change and the version 36 → 37.
+      words criterion; no shape change and the version 37 → 38.
 - [ ] `npm run build` and `npm test -- --exclude='**/e2e/**'` pass.
 
 #### Test Plan
@@ -446,7 +446,7 @@ regression.
 
 - Role text, afx skill (four copies), command reference (two trees): phase 4.
 - `codev/resources/arch.md` (Agent Farm Internals, remote messaging): the `manager` scope, the
-  payload address, discovery's `manager`, `peer-too-old`, migration v37. Review phase.
+  payload address, discovery's `manager`, `peer-too-old`, migration v38. Review phase.
 - `codev/resources/lessons-learned.md`: what the review teaches. Review phase.
 - PR body: what a person who upgrades sees and where; the database version before and after; what
   the build before this one does with a `manager` row and how to recover (checked by loading that

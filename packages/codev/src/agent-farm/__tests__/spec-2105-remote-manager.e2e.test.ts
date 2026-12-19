@@ -39,7 +39,7 @@
  *   `no-such-agent`;
  * - 11: the coordinator at the default: delivered, nothing written;
  * - 10: the coordinator with an earlier yes: the three-grant bundle a build before this one stored,
- *   and the database stepped back to v36, migrated at start: one `manager` twin, delivered with no
+ *   and the database stepped back to v37, migrated at start: one `manager` twin, delivered with no
  *   prompt, and the sentence with the yes's date;
  * - 12: `afx peer revoke --coordinator manager` removes the role's alone;
  * - teardown leaves nothing running.
@@ -677,7 +677,7 @@ describe.skipIf(process.platform === 'win32')('Issue #2105 phase 5: the Machine 
     await b.stop();
     b.writeDb((db) => {
       db.prepare(`DELETE FROM peer_grants WHERE subject = 'coordinator' AND scope = 'manager'`).run();
-      db.prepare('DELETE FROM _migrations WHERE version = 37').run();
+      db.prepare('DELETE FROM _migrations WHERE version = 38').run();
     });
     const before = roleGrants();
     expect(before.map((g) => [g.capability, g.scope])).toEqual([

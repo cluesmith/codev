@@ -1606,8 +1606,38 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     });
 
   attentionCmd
-    .command('answer <id> <number> [answer]')
-    .description("Answer the owner's question <number> on item or request <id>, or answer it again to replace the answer; run it from an architect's terminal")
+    .command('follow')
+    .description('Open an architect-owned follow-up in Tracking, and print its id')
+    .requiredOption('--title <title>', 'Name the follow-up')
+    .requiredOption('--owes <what>', 'What you owe, and to whom')
+    .option('--due <time>', 'Time with a zone, e.g. 2026-12-18T17:00:00Z')
+    .option('--file <path>', 'Read the first news from a file')
+    .action(async (options: { title: string; owes: string; due?: string; file?: string }) => {
+      const { attentionFollow } = await import('./commands/attention.js');
+      try {
+        await attentionFollow(options);
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('done <followup-id>')
+    .description('End a follow-up you opened; its thread is kept in history')
+    .action(async (id: string) => {
+      const { attentionDone } = await import('./commands/attention.js');
+      try {
+        await attentionDone({ id });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('answer <id> [number] [answer]')
+    .description("Answer the owner's question <number> on an item or request, or post news on your follow-up; run it from an architect's terminal")
     .option('--file <path>', 'Read the answer from a file instead')
     .addHelpText(
       'after',
@@ -1615,9 +1645,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
         '',
         '<id> is an item\'s (web-4) or a request\'s (request.3f9a2c1b). The owner sees the answer under the',
         "question: on the item, or in the request's thread. To ask the owner something back, ask it in the answer.",
+        'For your follow-up (followup.3f9a2c1b), give only <id> --file <path>, with no question number. News is appended.',
       ].join('\n'),
     )
-    .action(async (id: string, number: string, answer: string | undefined, options: { file?: string }) => {
+    .action(async (id: string, number: string | undefined, answer: string | undefined, options: { file?: string }) => {
       const { attentionAnswer } = await import('./commands/attention.js');
       try {
         await attentionAnswer({ id, number, answer, file: options.file });
@@ -1629,7 +1660,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('show <id>')
-    .description("Print an item's or a request's questions and answers, whether it is open, closed or done; for a closed item, its full text and rulings too")
+    .description("Print an item, request or follow-up's thread, even after it ended; for a closed item, its full text and rulings too")
     .option('--workspace <workspace>', "The workspace it is in, by its name in afx workspace list or its full path (default: this directory's); one stopped or removed is read from its Attention history")
     .action(async (id: string, options: { workspace?: string }) => {
       const { attentionShow } = await import('./commands/attention.js');
@@ -1643,7 +1674,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('requests')
-    .description("List the owner's requests to main, open and tracked: whether main is responding or it waits on the owner, when it started, and the owner's latest words")
+    .description("List the owner's open and tracked requests to main, and the architects' follow-ups")
     .action(async () => {
       const { attentionRequests } = await import('./commands/attention.js');
       try {
@@ -1669,7 +1700,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('tracked')
-    .description('List every request the owner tracks, in every running workspace, with its thread')
+    .description('List tracked requests and architect follow-ups in every running workspace, with their threads')
     .action(async () => {
       const { attentionTracked } = await import('./commands/attention.js');
       try {

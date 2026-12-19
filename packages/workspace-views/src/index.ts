@@ -50,7 +50,7 @@ export { isPendingQuestion, PendingWord, pendingWord } from './components/decisi
 // Spec 2269: the request form and a request's card, for the Tower page's landing list.
 export { RequestForm } from './components/decisions/RequestForm.js';
 export type { RequestFormProps } from './components/decisions/RequestForm.js';
-export { RequestCard } from './components/decisions/RequestCard.js';
+export { FollowupDetails, RequestCard } from './components/decisions/RequestCard.js';
 export type { RequestCardProps } from './components/decisions/RequestCard.js';
 export { useRequestForm } from './components/decisions/useRequestForm.js';
 export { isResponding, requestTitle, respondingLabel, waitsOnOwner } from './components/decisions/requests.js';
