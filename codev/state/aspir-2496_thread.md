@@ -32,3 +32,9 @@
 - It failed 3 of 3 when its file ran alone, and passed as the single case. The test writes 'One?' then 'Two?' (same size) one tick apart. 198 of 200 back-to-back write pairs on this machine shared an mtimeNs. The parse cache keys on mtimeNs, size and inode and serves the stale read, a miss its own header accepts. So it's the test, not the product.
 - Fix, in its own commit: each of those writes gets a distinct mtime via utimes, with a comment saying why. What the case asserts is unchanged. 5 of 5 runs of the file pass. This goes in the review.
 - Cherry-picked builder-aspir-2492's 459603ae (the IDE PATH and stream allowance tests) alone, as 16e83b716. My PR does not say Fixes #2485.
+
+## Tower phase done (00:40 UTC 20 Dec)
+- Porch's build and tests checks passed on the tower phase; porch moved to plan phase `sweep`.
+- Added the SDK tests the plan named for `iceDecisionItems` / `uniceDecisionItems` (4aeea4452).
+- `onIce` was already folded into the document `version` in thread.ts; no change needed.
+- session-manager.test.ts "spawns a shellper and returns connected client" failed porch's tests check twice: `/bin/echo` exits before the size assertion and the dead session is rightly removed. Pre-existing race, nothing in this branch touches terminal/. On the architect's choice (a), the test now runs `/bin/sleep 30`, killed by its cleanup (b7c4bbb03). Name it in the PR beside the comparer fix.
