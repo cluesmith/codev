@@ -286,3 +286,15 @@ tables stay at v37, and the Manager grant runs afterward at v38. The relay
 logs one warning naming the peer Tower ID and query ID if a present manager
 field is unreadable, without including the untrusted field contents. An
 absent field from an older Tower does not warn.
+
+## 2026-12-19: ASPIR pre-merge verification
+
+After Porch recorded the Owner's approval, ran the built PR code from this
+worktree (source 0f1a1cb77, unchanged by the Porch-only head 68d7fe951) with
+`pnpm --filter @cluesmith/codev exec vitest run --config vitest.e2e.config.ts src/agent-farm/__tests__/spec-2105-remote-manager.e2e.test.ts`.
+Two real built Towers ran against a stand-in relay with separate temporary
+homes, databases, sockets and ports, never the live Tower. All 18 scenarios
+passed in 46.73 s, including sending/replying, held delivery and coordinator
+access; restarting the receiving Tower ran v38 and preserved the prior
+coordinator consent date. No separate human verify was requested. This is
+the final thread entry before Porch's merge record.
