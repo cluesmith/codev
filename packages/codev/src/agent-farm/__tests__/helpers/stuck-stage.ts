@@ -17,6 +17,7 @@ import type { IShellperClient } from '../../../terminal/shellper-client.js';
 import { TerminalManager } from '../../../terminal/pty-manager.js';
 import type { PtySession } from '../../../terminal/pty-session.js';
 import * as mailbox from '../../db/mailbox.js';
+import { LIVENESS_MIN_MS } from '../../servers/mailbox-delivery.js';
 import { getGlobalDb } from '../../db/index.js';
 import type { MailboxGateDetail, MailboxReason } from '../../db/types.js';
 import { agentStateStore } from '../../servers/agent-state/store.js';
@@ -273,9 +274,16 @@ export class StuckStage {
     return id;
   }
 
-  /** The drainer's whole backstop pass, `times` over: deliveries, run counts, then the owner notices. */
+  /**
+   * The drainer's whole backstop pass, `times` over: deliveries, run counts, then the owner notices.
+   * Issue #2505: the liveness mark is ten passes AND `LIVENESS_MIN_MS` on the clock, so successive
+   * passes are that ninth apart: ten of them span the mark exactly, as a backstop does on a held screen.
+   */
   async pass(times = 1): Promise<void> {
-    for (let i = 0; i < times; i++) await getMailboxDrainer().tick();
+    for (let i = 0; i < times; i++) {
+      if (i > 0) vi.setSystemTime(Date.now() + Math.ceil(LIVENESS_MIN_MS / 9));
+      await getMailboxDrainer().tick();
+    }
   }
 
   /** Send the owner notice about an agent's held mail as its rows have it now, with no delivery pass first. */

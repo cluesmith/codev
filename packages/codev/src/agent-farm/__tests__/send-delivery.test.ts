@@ -18,6 +18,8 @@ import {
   deliverAgentMail,
   deliverAgentMailSerialized,
   MailboxDrainer,
+  LIVENESS_MIN_MS,
+  REATTACH_GRACE_MS,
   agentKey,
   type DeliveryPorts,
   type DeliverySession,
@@ -26,6 +28,9 @@ import {
   type LivenessInfo,
   type HeldOwnerNoticeInfo,
 } from '../servers/mailbox-delivery.js';
+
+/** Issue #2505: a pass interval at which the 10th of a run lands exactly LIVENESS_MIN_MS after the 1st. */
+const LIVENESS_STEP = Math.ceil(LIVENESS_MIN_MS / 9);
 import type { GateProfile, GateVerdict } from '../servers/render-gate.js';
 import { formatArchitectToBuilderMessage } from '../utils/message-format.js';
 
@@ -980,9 +985,10 @@ describe('MailboxDrainer escalation + liveness telemetry (Spec 1313, Phase 7)', 
     enqueue();
     const drainer = new MailboxDrainer({ intervalMs: 999999, escalationMs: 999999 });
     drainer.start(h.ports, db);
-    for (let i = 0; i < 9; i++) await drainer.tick(); // one short of the threshold
+    // Issue #2505: the mark is a count AND a time, so each pass is a backstop interval apart here.
+    for (let i = 0; i < 9; i++) { await drainer.tick(); h.now += LIVENESS_STEP; } // one short of the threshold
     expect(h.livenessCalls).toHaveLength(0);
-    await drainer.tick(); // 10th consecutive no-profile → report once
+    await drainer.tick(); // 10th consecutive no-profile, past LIVENESS_MIN_MS → report once
     await drainer.tick(); // still exactly one (fires only at the crossing, not per tick)
     // The pure module only REPORTS the crossing (metadata, no body); the "recent output"
     // gate + loud log + broadcast live in the wiring binding.
@@ -999,7 +1005,7 @@ describe('MailboxDrainer escalation + liveness telemetry (Spec 1313, Phase 7)', 
     enqueue();
     const drainer = new MailboxDrainer({ intervalMs: 999999, escalationMs: 999999 });
     drainer.start(h.ports, db);
-    for (let i = 0; i < 10; i++) await drainer.tick();
+    for (let i = 0; i < 10; i++) { if (i > 0) h.now += LIVENESS_STEP; await drainer.tick(); }
     expect(h.livenessCalls).toEqual([
       { workspacePath: '/ws/a', toAgent: 'spir-1', streak: 10, reason: 'busy', detail: 'no-composer-marker', noInputBox: true },
     ]);
@@ -1013,7 +1019,7 @@ describe('MailboxDrainer escalation + liveness telemetry (Spec 1313, Phase 7)', 
     enqueue();
     const drainer = new MailboxDrainer({ intervalMs: 999999, escalationMs: 999999 });
     drainer.start(h.ports, db);
-    for (let i = 0; i < 9; i++) await drainer.tick();
+    for (let i = 0; i < 9; i++) { await drainer.tick(); h.now += LIVENESS_STEP; }
     h.setProfile(PROFILE);
     h.setVerdict({ clean: false, reason: 'busy', detail: 'no-composer-marker' });
     await drainer.tick(); // the 10th pass it could not verify, and the 1st that found no input box
@@ -1022,9 +1028,10 @@ describe('MailboxDrainer escalation + liveness telemetry (Spec 1313, Phase 7)', 
     ]);
     expect(h.livenessCalls[0]).not.toHaveProperty('noInputBox');
     expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
-    for (let i = 0; i < 8; i++) await drainer.tick();
+    for (let i = 0; i < 8; i++) { h.now += LIVENESS_STEP; await drainer.tick(); }
     expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
-    await drainer.tick(); // the 10th
+    h.now += LIVENESS_STEP;
+    await drainer.tick(); // the 10th, LIVENESS_MIN_MS after the 1st
     expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(true);
     // A no-profile pass ends that run.
     h.setProfile(null);
@@ -1043,6 +1050,88 @@ describe('MailboxDrainer escalation + liveness telemetry (Spec 1313, Phase 7)', 
     drainer.start(h.ports, db);
     for (let i = 0; i < 15; i++) await drainer.tick();
     expect(h.livenessCalls).toHaveLength(0);
+    drainer.stop();
+  });
+});
+
+describe('Issue #2505: the liveness mark is a count of checks AND a length of time', () => {
+  let db: Database.Database;
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.exec(GLOBAL_SCHEMA);
+  });
+  afterEach(() => db.close());
+
+  const NO_BOX: GateVerdict = { clean: false, reason: 'busy', detail: 'no-composer-marker' };
+
+  function stuckAgent(session: DeliverySession = fakeSession()) {
+    const h = harness();
+    h.setSession('spir-1', session);
+    h.setVerdict(NO_BOX);
+    mailbox.enqueue(db, { workspacePath: '/ws/a', toAgent: 'spir-1', body: 'hi', formattedMessage: 'M' }, 1000);
+    const drainer = new MailboxDrainer({ intervalMs: 999999, escalationMs: 999999 });
+    drainer.start(h.ports, db);
+    return { h, drainer };
+  }
+
+  it('ten fast retries inside a few seconds raise nothing, and say no input box has lasted', async () => {
+    const { h, drainer } = stuckAgent();
+    // The fast triggers and the backstop feed one count: 12 passes ~300 ms apart, as observed.
+    for (let i = 0; i < 12; i++) { await drainer.scheduleDrain('/ws/a', 'spir-1'); h.now += 300; }
+    expect(h.livenessCalls).toEqual([]);
+    expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
+    drainer.stop();
+  });
+
+  it('a state that clears inside the period (the false alarms cleared within ~90 s) raises nothing', async () => {
+    const { h, drainer } = stuckAgent();
+    for (let t = 0; t < 90_000; t += 1_500) { await drainer.tick(); h.now += 1_500; }
+    h.setVerdict(CLEAN);
+    await drainer.tick();
+    expect(h.livenessCalls).toEqual([]);
+    drainer.stop();
+  });
+
+  it('a state that truly lasts (a dialog that never closes) still raises, once', async () => {
+    const { h, drainer } = stuckAgent();
+    for (let t = 0; t <= LIVENESS_MIN_MS + 60_000; t += 1_500) {
+      await drainer.tick();
+      if (t < LIVENESS_MIN_MS) expect(h.livenessCalls).toEqual([]);
+      h.now += 1_500;
+    }
+    expect(h.livenessCalls).toEqual([
+      { workspacePath: '/ws/a', toAgent: 'spir-1', streak: LIVENESS_MIN_MS / 1_500 + 1, reason: 'busy', detail: 'no-composer-marker', noInputBox: true },
+    ]);
+    expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(true);
+    drainer.stop();
+  });
+
+  it('a reattached session that has drawn nothing since is not counted until the grace period has passed', async () => {
+    // Tower adopted its running process at 1000 and seeded the copy from a cut of the replay; the
+    // last output is the process's own, from before the adopt.
+    const { h, drainer } = stuckAgent(fakeSession({ adoptedAt: 1000, lastDataAt: 500 }));
+    for (let t = 0; t < REATTACH_GRACE_MS; t += 1_500) { await drainer.tick(); h.now += 1_500; }
+    expect(h.livenessCalls).toEqual([]);
+    expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
+    // Past the grace period the run starts, and must itself last the mark.
+    for (let t = 0; t < LIVENESS_MIN_MS; t += 1_500) { await drainer.tick(); h.now += 1_500; }
+    expect(h.livenessCalls).toEqual([]);
+    await drainer.tick();
+    expect(h.livenessCalls).toHaveLength(1);
+    expect(h.livenessCalls[0].noInputBox).toBe(true);
+    drainer.stop();
+  });
+
+  it('a reattached session counts from its first output after the adopt', async () => {
+    const session = fakeSession({ adoptedAt: 1000, lastDataAt: 500 });
+    const { h, drainer } = stuckAgent(session);
+    for (let i = 0; i < 20; i++) { await drainer.tick(); h.now += 1_500; }
+    (session as { lastDataAt: number }).lastDataAt = h.now; // the app draws again
+    const drewAt = h.now;
+    while (h.now - drewAt < LIVENESS_MIN_MS) { await drainer.tick(); h.now += 1_500; }
+    expect(h.livenessCalls).toEqual([]);
+    await drainer.tick();
+    expect(h.livenessCalls).toHaveLength(1);
     drainer.stop();
   });
 });

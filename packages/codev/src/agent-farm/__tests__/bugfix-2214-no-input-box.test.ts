@@ -66,6 +66,7 @@ import { applyLiveAgentFacts } from '../servers/live-agents.js';
 import { withRecognisedScreen } from '../servers/recognised-screen.js';
 import { MAX_SUMMARY_LENGTH } from '../servers/agent-state/route.js';
 import { handleInboxList } from '../servers/tower-routes.js';
+import { LIVENESS_MIN_MS } from '../servers/mailbox-delivery.js';
 import { projectAgents } from '../peer/reads.js';
 import { renderMachineAgents } from '../commands/machine-render.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
@@ -193,8 +194,16 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     await session.gateScreen!.read();
   }
 
-  /** One drainer pass for the agent, as the backstop or a fast trigger runs it. */
+  /**
+   * Issue #2505: the liveness mark is ten passes AND `LIVENESS_MIN_MS` on the clock, so the test's clock
+   * (`Date.now`, real time plus this offset) only moves forward, a ninth of that before every pass.
+   */
+  let clockOffset = 0;
+  const realNow = Date.now.bind(Date);
+
+  /** One drainer pass for the agent, as the backstop or a fast trigger runs it, a backstop interval on. */
   async function pass(): Promise<void> {
+    clockOffset += Math.ceil(LIVENESS_MIN_MS / 9);
     await getMailboxDrainer().scheduleDrain(WS, AGENT);
   }
 
@@ -324,6 +333,8 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
   }
 
   beforeEach(() => {
+    clockOffset = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffset);
     db?.close();
     db = null;
     logs.length = 0;
@@ -407,8 +418,9 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     expect(inboxFlags()).toEqual([true]);
     expect(notice(held)).toContain(NO_INPUT_BOX_WORDS);
 
-    // An ask that says nothing of a person, or nothing at all, does not stand in the way.
-    const at = Date.now();
+    // An ask that says nothing of a person, or nothing at all, does not stand in the way. Stamped on
+    // the real clock, which the store holds (its own `Date.now`), not the test's advanced one.
+    const at = realNow();
     for (const [i, says] of [{ needsInput: { kind: 'other' as const } }, {}].entries()) {
       agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'turn-ended', at: at + 2 * i + 1 });
       agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'needs-input', at: at + 2 * i + 2, ...says });
@@ -424,10 +436,8 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     await standIn(command, open);
     const held = enqueue('second');
     // Idle all the while, as an app waiting on a panel is: the log line is raised all the same.
-    const now = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    clockOffset += 60_000;
     for (let i = 0; i < 10; i++) await pass();
-    clock.mockRestore();
     expectWordsEverywhere(held);
     expect(shellper.writes).toEqual([]);
 
@@ -500,6 +510,9 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     for (let i = 0; i < 9; i++) await pass();
     expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ reason: 'no-profile' });
     command.mockRestore();
+    // Issue #2505: "recent output" is asked at the crossing (the next pass, the tenth), which now comes
+    // once the run has lasted the mark; a producing app is still drawing then.
+    if (!idle) await draw(panelFrame);
     for (let i = 0; i < 9; i++) {
       await pass();
       expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ reason: 'busy', detail: 'no-composer-marker' });
