@@ -27,3 +27,8 @@
 - Don't rule past the failures and don't fix them a second time. builder-aspir-2492 fixes the IDE PATH tests and the stream allowance case (issue 2485) in one separate commit. The architect will pass me its sha and I cherry-pick that exact commit. Until then porch stays at Phase 1; no bypass.
 - The comparer "half-written" case: rerun alone when load is lower, and tell the architect only if it fails alone.
 - Meanwhile Phase 2 (Tower: ice/unice routes, ON/OFF ICE lines, `onIce` on reads, counts, peer read, history, SDK) is being written on the branch.
+
+## The comparer "half-written" case: a test fix (architect's (a), 22:46 UTC)
+- It failed 3 of 3 when its file ran alone, and passed as the single case. The test writes 'One?' then 'Two?' (same size) one tick apart. 198 of 200 back-to-back write pairs on this machine shared an mtimeNs. The parse cache keys on mtimeNs, size and inode and serves the stale read, a miss its own header accepts. So it's the test, not the product.
+- Fix, in its own commit: each of those writes gets a distinct mtime via utimes, with a comment saying why. What the case asserts is unchanged. 5 of 5 runs of the file pass. This goes in the review.
+- Cherry-picked builder-aspir-2492's 459603ae (the IDE PATH and stream allowance tests) alone, as 16e83b716. My PR does not say Fixes #2485.
