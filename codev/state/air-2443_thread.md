@@ -215,3 +215,9 @@ Chromium reports its native `auto` outline, with no 2px Attention offset.
 The regression checks for the absence of the extra Attention ring, rather
 than suppressing native focus treatment. The held-draft phone check also
 passed after the main integration.
+
+## Human PR approval
+
+Architect relayed RULED main-428 at 12:05 UTC. The merge remains conditional on
+Porch naming the head, CLEAR on that exact head, and a passing Dashboard E2E
+run for its code.
