@@ -8,12 +8,13 @@ import { describe, expect, it } from 'vitest';
 import { IMAGE_PLACEHOLDER, leadingImagePlaceholders, lineIsCommand } from '@cluesmith/codev-types';
 import { countImagePlaceholders, readBox } from '../composer.js';
 import { drawnBox } from './image-box.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 /** Claude Code's box holding `box`, drawn idle by the stand-in's drawer at `cols` columns, then read. */
 async function boxReading(box: string, cols: number) {
   const screen = await drawnBox(box, cols);
   try {
-    return readBox({ gateScreen: screen, lastInputAt: -1e12 }, Date.now());
+    return readBox({ gateScreen: screen, lastInputAt: -1e12, lastResizeAt: 0, input: CLAUDE_INPUT }, Date.now());
   } finally {
     screen.dispose();
   }

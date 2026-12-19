@@ -35,7 +35,8 @@
  * Logged: the terminal, the sign and how long after the interrupt, never anything of the screen.
  */
 
-import { readAboveBox, readBox, realBoxClock, type BoxClock, type BoxSession, type SettledBox } from '../conversation/input/composer.js';
+import { boxSession, readAboveBox, readBox, realBoxClock, type BoxClock, type BoxScreen, type SettledBox } from '../conversation/input/composer.js';
+import { CLAUDE_INPUT } from '../conversation/input/profiles.js';
 import { holdsLine } from '../conversation/input/keys.js';
 import { inTurnAtInterrupt, type AgentStateStore } from './store.js';
 
@@ -52,7 +53,7 @@ export const INTERRUPT_READINGS = 2;
 export interface InterruptTarget {
   workspacePath: string;
   agentId: string;
-  session: BoxSession;
+  session: BoxScreen;
 }
 
 export type InterruptLog = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
@@ -181,7 +182,7 @@ export class InterruptWatch {
   /** One reading: the sign once {@link INTERRUPT_READINGS} settled readings in a row have shown it, else null. */
   private look(watch: Watch): InterruptSign | null {
     const session = watch.target.session;
-    const reading = readBox(session, this.clock.now());
+    const reading = readBox(boxSession(session, CLAUDE_INPUT), this.clock.now());
     if (!reading.settled) return null;
     // Settled, so the mirror was parsed and nothing has been fed since: this view is the one read.
     const view = session.gateScreen?.peek() ?? null;
@@ -195,7 +196,7 @@ export class InterruptWatch {
 export function signOf(reading: SettledBox, interruptRow: boolean, prompt: string | null): InterruptSign | null {
   if (reading.box === 'none' || reading.working) return null;
   if (interruptRow) return 'interrupt-row';
-  if (reading.box === 'text' && prompt !== null && holdsLine(reading.text, { text: prompt, pasted: false })) return 'prompt-back';
+  if (reading.box === 'text' && prompt !== null && holdsLine(reading.text, { text: prompt, pasted: false }, CLAUDE_INPUT)) return 'prompt-back';
   return null;
 }
 

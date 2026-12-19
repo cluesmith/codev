@@ -12,6 +12,7 @@ import { framePath, type LineSession } from '../deliver-line.js';
 import { watchHandBack } from '../keys.js';
 import { LineChannel, type LineFrameType } from '../line-channel.js';
 import { ImageBox, type ImageBoxOptions } from './image-box.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const ESC = '\x1b';
 const WORDS = 'the words of a line that no log carries';
@@ -37,6 +38,8 @@ async function terminal(options: Partial<ImageBoxOptions> = {}) {
     id: `stop-cancels-${++terminals}`,
     gateScreen: box.screen,
     lastInputAt: -1e12,
+    lastResizeAt: 0,
+    input: CLAUDE_INPUT,
     writable: true,
     write(data: string): boolean {
       (session as { lastInputAt: number }).lastInputAt = Date.now();
@@ -57,7 +60,7 @@ function page(session: LineSession) {
   const watch = vi.fn(watchHandBack);
   const channel = new LineChannel({
     session,
-    isClaudeCode: () => true,
+    input: () => CLAUDE_INPUT,
     send: message => sent.push(message),
     log: (_level, message) => logs.push(message),
     ownImage: () => 'own',
@@ -84,7 +87,7 @@ describe('Stop while this page\'s line attaches its images', () => {
       ['line-result', { id: 1, status: 'cancelled' }],
       ['key-result', { id: 1, status: 'written', cancelled: true }],
     ]);
-    expect(writes).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...clearKeys(1)]);
+    expect(writes).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...clearKeys(1, CLAUDE_INPUT)]);
     expect(box.text()).toBe('');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(answers()).toHaveLength(2);

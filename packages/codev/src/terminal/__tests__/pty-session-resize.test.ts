@@ -54,7 +54,7 @@ function makeFakeClient(): FakeClient {
   return emitter;
 }
 
-function makeSession(cols = 80, rows = 24): PtySession {
+function makeSession(cols = 80, rows = 24, clock?: () => number): PtySession {
   const config: PtySessionConfig = {
     id: 'sess-resize',
     command: '',
@@ -66,6 +66,7 @@ function makeSession(cols = 80, rows = 24): PtySession {
     label: 'test',
     logDir: '/tmp',
     diskLogEnabled: false, // avoid touching the filesystem
+    clock,
   };
   return new PtySession(config);
 }
@@ -276,5 +277,61 @@ describe('PtySession counts the resizes it commits (Spec 2136, SC1.3)', () => {
 
     expect(session.info.resizeCount).toBe(1);
     warn.mockRestore();
+  });
+});
+
+describe('PtySession.lastResizeAt and the input a resize\'s quiet holds (Spec 2414, R4.4)', () => {
+  /** A session on a clock that reads `now.at`, attached at 80×24 with output (so it has its mirror). */
+  function attached(): { session: PtySession; client: FakeClient; now: { at: number } } {
+    const now = { at: 1_000 };
+    const session = makeSession(80, 24, () => now.at);
+    const client = makeFakeClient();
+    client.setWelcomeGeometry(80, 24);
+    attachWithOutput(session, client);
+    return { session, client, now };
+  }
+
+  it('0 until a resize; set on the session\'s clock by each resize that changes the size, not by a same-size or dropped one', () => {
+    const { session, client, now } = attached();
+    expect(session.lastResizeAt).toBe(0);
+    now.at = 2_000;
+    expect(session.resize(120, 40)).toBe(true);
+    expect(session.lastResizeAt).toBe(2_000);
+    now.at = 3_000;
+    expect(session.resize(120, 40)).toBe(true);
+    expect(session.lastResizeAt).toBe(2_000);
+    client.resizeLands = false;
+    now.at = 4_000;
+    expect(session.resize(100, 30)).toBe(false);
+    expect(session.lastResizeAt).toBe(2_000);
+  });
+
+  it('set when a dropped resize is re-applied on re-attach, at that moment', () => {
+    const now = { at: 1_000 };
+    const session = makeSession(80, 24, () => now.at);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(session.resize(139, 63)).toBe(false);
+    expect(session.lastResizeAt).toBe(0);
+    now.at = 5_000;
+    const client = makeFakeClient();
+    client.setWelcomeGeometry(80, 24);
+    attachWithOutput(session, client);
+    expect(session.lastResizeAt).toBe(5_000);
+    warn.mockRestore();
+  });
+
+  it('a person\'s keys or a message written before the app draws after a resize keep the mirror from counting its next frame; a terminal\'s reply does not', async () => {
+    for (const [data, origin, held] of [
+      ['typed', 'external', true],
+      ['a message', 'delivery', true],
+      ['\x1b[12;3R', 'external', false],
+    ] as const) {
+      const { session, client } = attached();
+      expect(session.resize(40, 24)).toBe(true);
+      session.write(data, origin);
+      client.emit('data', Buffer.from('\x1b[?25lframe at 40\x1b[?25h'));
+      await session.gateScreen!.read();
+      expect({ data, drawn: session.gateScreen!.drawnSinceResize }).toEqual({ data, drawn: !held });
+    }
   });
 });

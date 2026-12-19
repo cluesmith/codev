@@ -88,7 +88,7 @@ export type Readiness = 'checking' | 'ready' | 'not-connected' | 'unsupported';
  * - `old-tower`: it said nothing of images or drafts, or the connection's Tower answered no `input-ready`
  *   at all: a Tower too old for them;
  * - `not-this-agent`: a Tower new enough (it moves drafts) that takes no images on this terminal: its
- *   agent is not Claude Code.
+ *   agent takes no input from the page.
  *
  * Null before any connection answered. A new connection that has not answered yet leaves the last answer
  * standing, so the attach button does not flicker on a reconnect.
@@ -147,7 +147,7 @@ export interface PageLine {
   missing?: readonly number[];
   /**
    * Issue #2274: Press Enter was refused `not-the-line` while this was the connection's last line:
-   * Claude Code's input box does not hold it, so the page cannot say Claude Code has not taken it.
+   * the program's input box does not hold it, so the page cannot say the program has not taken it.
    */
   notInBox?: true;
 }
@@ -220,7 +220,16 @@ const DRAFT_STATUSES: ReadonlySet<string> = new Set<DraftStatus>([
 export const HAND_BACK_WAIT_MS = STOP_WATCH_MS + 2_000;
 
 const KEY_STATUSES: ReadonlySet<string> = new Set<KeyStatus>(['written', 'not-writable', 'not-ready', 'busy', 'rejected']);
-const KEY_REFUSALS: ReadonlySet<string> = new Set<KeyRefusal>(['no-box', 'not-working', 'box-holds-text', 'box-empty', 'not-the-line']);
+/** Every refusal a key's answer may carry, as a record over the type so that a new one cannot be left out. */
+const KEY_REFUSAL_NAMES: Readonly<Record<KeyRefusal, true>> = {
+  'no-box': true,
+  'not-working': true,
+  'box-holds-text': true,
+  'box-empty': true,
+  'not-the-line': true,
+  'caret-not-at-end': true,
+};
+const KEY_REFUSALS: ReadonlySet<string> = new Set(Object.keys(KEY_REFUSAL_NAMES));
 
 /** A key awaiting its answer, or, after a Stop's, its hand-back. */
 interface PendingKey {

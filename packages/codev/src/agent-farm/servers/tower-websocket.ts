@@ -27,7 +27,7 @@ import { getTerminalManager, isStartupReconcileSettled, whenStartupReconcileSett
 import { normalizeWorkspacePath } from './tower-utils.js';
 import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { addSubscriber, removeSubscriber } from './tower-messages.js';
-import { interruptWritten, isClaudeCodeTerminal, type TerminalScope } from './conversation/tower.js';
+import { inputProfileOfTerminal, interruptWritten, type TerminalScope } from './conversation/tower.js';
 import { LineChannel, isLineFrame, type LineFrameType } from './conversation/input/line-channel.js';
 
 // ============================================================================
@@ -144,11 +144,12 @@ export async function handleTerminalWebSocket(
 
   // Lines and keys from the conversation view (Spec 2141): a separate kind of frame on this connection.
   // Not keyboard input, so never the size holder's business (Spec 2202), and never typed raw. Taken only
-  // for a Claude Code agent of the connection's own scope (Spec 2245): the Machine Manager by the root
-  // route, a workspace's agent by its workspace's route.
+  // for an agent of the connection's own scope (Spec 2245: the Machine Manager by the root route, a
+  // workspace's agent by its workspace's route) whose harness takes input, read and written by its
+  // harness's input profile (Spec 2414: Claude Code's or Codex's).
   const lines = new LineChannel({
     session,
-    isClaudeCode: () => isClaudeCodeTerminal(session.id, scope),
+    input: () => inputProfileOfTerminal(session.id, scope),
     interrupted: () => interruptWritten(session.id),
     send: (message) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(encodeControl(message));

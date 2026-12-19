@@ -43,6 +43,7 @@ import {
 } from '../deliver-line.js';
 import { ImageBox, type ImageBoxOptions } from './image-box.js';
 import { ALL_CAPTURES, STEP2_CAPTURES, TIMELINE_SKEW_MS, knownUntil } from './replay.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const ESC = '\x1b';
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
@@ -60,6 +61,8 @@ interface Written {
 type FakeSession = LineSession & {
   gateScreen: SessionScreen | null;
   lastInputAt: number;
+  lastResizeAt: number;
+  readonly input: typeof CLAUDE_INPUT;
   writable: boolean;
   inputSeq: number;
   writes: Written[];
@@ -76,6 +79,8 @@ function fakeSession(screen: SessionScreen | null, now: () => number = () => Dat
     id: `line-test-${++sessions}`,
     gateScreen: screen,
     lastInputAt: 0,
+    lastResizeAt: 0,
+    input: CLAUDE_INPUT,
     writable: true,
     inputSeq: 0,
     writes: [],
@@ -127,13 +132,13 @@ afterEach(() => {
 
 describe('frameLine (detail 11)', () => {
   it('a short line: one typed piece, then Enter after 80 ms', () => {
-    expect(frameLine('hello')).toEqual({ pieces: ['hello'], gapMs: LINE_PIECE_GAP_MS, enterDelayMs: LINE_ENTER_DELAY_MS, pasted: false });
+    expect(frameLine('hello', CLAUDE_INPUT)).toEqual({ pieces: ['hello'], gapMs: LINE_PIECE_GAP_MS, enterDelayMs: LINE_ENTER_DELAY_MS, pasted: false });
     expect([LINE_PIECE_BYTES, LINE_PIECE_GAP_MS, LINE_ENTER_DELAY_MS]).toEqual([100, 15, 80]);
   });
 
   it('256 and 257 bytes (R8.6\'s old limit): both typed, in 100-byte pieces', () => {
     for (const size of [256, 257]) {
-      const framed = frameLine('w'.repeat(size));
+      const framed = frameLine('w'.repeat(size), CLAUDE_INPUT);
       expect(framed.pasted).toBe(false);
       expect(framed.pieces.map(bytes)).toEqual([100, 100, size - 200]);
       expect(framed.pieces.join('')).toBe('w'.repeat(size));
@@ -141,38 +146,38 @@ describe('frameLine (detail 11)', () => {
   });
 
   it('a newline is typed as LF, never as Enter', () => {
-    const framed = frameLine('first line\nsecond line');
+    const framed = frameLine('first line\nsecond line', CLAUDE_INPUT);
     expect(framed).toMatchObject({ pieces: ['first line\nsecond line'], pasted: false });
     expect(framed.pieces.join('')).not.toContain('\r');
   });
 
   it('a tab: one bracketed paste, newlines as CR inside it, the tab inside the bracket', () => {
-    expect(frameLine('a\tb\nc')).toEqual({ pieces: [`${PASTE_BEGIN}a\tb\rc${PASTE_END}`], gapMs: 5, enterDelayMs: LINE_ENTER_DELAY_MS, pasted: true });
+    expect(frameLine('a\tb\nc', CLAUDE_INPUT)).toEqual({ pieces: [`${PASTE_BEGIN}a\tb\rc${PASTE_END}`], gapMs: 5, enterDelayMs: LINE_ENTER_DELAY_MS, pasted: true });
   });
 
   it('paste markers: cleanLine has taken their Esc, so they are typed as text', () => {
     const cleaned = cleanLine(`x${PASTE_BEGIN}y${PASTE_END}z`);
     expect(cleaned).toEqual({ text: 'x[200~y[201~z', removed: 2 });
-    const framed = frameLine(cleaned!.text);
+    const framed = frameLine(cleaned!.text, CLAUDE_INPUT);
     expect(framed).toMatchObject({ pieces: ['x[200~y[201~z'], pasted: false });
     expect(framed.pieces.join('')).not.toContain(ESC);
   });
 
   it('a line ending in an @ word gets one space; no other line does', () => {
-    expect(frameLine('@src/a.ts').pieces.join('')).toBe('@src/a.ts ');
-    expect(frameLine('look at @src/a.ts').pieces.join('')).toBe('look at @src/a.ts ');
-    expect(frameLine('two lines\n@src/a.ts').pieces.join('')).toBe('two lines\n@src/a.ts ');
-    expect(frameLine('@').pieces.join('')).toBe('@ ');
-    expect(frameLine('mail a@b.c').pieces.join('')).toBe('mail a@b.c');
-    expect(frameLine('@src/a.ts then words').pieces.join('')).toBe('@src/a.ts then words');
-    expect(frameLine('look at @src/a.ts ').pieces.join('')).toBe('look at @src/a.ts ');
+    expect(frameLine('@src/a.ts', CLAUDE_INPUT).pieces.join('')).toBe('@src/a.ts ');
+    expect(frameLine('look at @src/a.ts', CLAUDE_INPUT).pieces.join('')).toBe('look at @src/a.ts ');
+    expect(frameLine('two lines\n@src/a.ts', CLAUDE_INPUT).pieces.join('')).toBe('two lines\n@src/a.ts ');
+    expect(frameLine('@', CLAUDE_INPUT).pieces.join('')).toBe('@ ');
+    expect(frameLine('mail a@b.c', CLAUDE_INPUT).pieces.join('')).toBe('mail a@b.c');
+    expect(frameLine('@src/a.ts then words', CLAUDE_INPUT).pieces.join('')).toBe('@src/a.ts then words');
+    expect(frameLine('look at @src/a.ts ', CLAUDE_INPUT).pieces.join('')).toBe('look at @src/a.ts ');
     // Pasted, the space is inside the bracket.
-    expect(frameLine('a\tb @c').pieces.join('')).toBe(`${PASTE_BEGIN}a\tb @c ${PASTE_END}`);
+    expect(frameLine('a\tb @c', CLAUDE_INPUT).pieces.join('')).toBe(`${PASTE_BEGIN}a\tb @c ${PASTE_END}`);
   });
 
   it('typed up to LINE_TYPED_MAX_BYTES, pasted one byte over', () => {
-    expect(frameLine('t'.repeat(LINE_TYPED_MAX_BYTES)).pasted).toBe(false);
-    expect(frameLine('t'.repeat(LINE_TYPED_MAX_BYTES + 1)).pasted).toBe(true);
+    expect(frameLine('t'.repeat(LINE_TYPED_MAX_BYTES), CLAUDE_INPUT).pasted).toBe(false);
+    expect(frameLine('t'.repeat(LINE_TYPED_MAX_BYTES + 1), CLAUDE_INPUT).pasted).toBe(true);
   });
 
   it('typed at the limit, whatever UTF-8 forces the pieces to, it writes within 0.8 s (detail 7)', () => {
@@ -181,7 +186,7 @@ describe('frameLine (detail 11)', () => {
     for (const unit of units) {
       let text = '';
       while (bytes(text + unit) <= LINE_TYPED_MAX_BYTES) text += unit;
-      const framed = frameLine(text);
+      const framed = frameLine(text, CLAUDE_INPUT);
       expect({ unit, pasted: framed.pasted }).toEqual({ unit, pasted: false });
       expect(framed.pieces.join('')).toBe(text);
       expect(Math.max(...framed.pieces.map(bytes))).toBeLessThanOrEqual(LINE_PIECE_BYTES);
@@ -191,7 +196,7 @@ describe('frameLine (detail 11)', () => {
 
   it('64 KiB: one bracketed paste, no write over 512 bytes, within 0.8 s', () => {
     const text = 'p'.repeat(LINE_MAX_BYTES);
-    const framed = frameLine(text);
+    const framed = frameLine(text, CLAUDE_INPUT);
     expect(framed.pasted).toBe(true);
     expect(framed.pieces[0].startsWith(PASTE_BEGIN)).toBe(true);
     expect(framed.pieces.at(-1)!.endsWith(PASTE_END)).toBe(true);
@@ -240,7 +245,7 @@ describe('deliverLine on an idle Claude Code', () => {
     const screen = await idleScreen();
     screen.feed('a draft typed at the terminal');
     await screen.read();
-    expect(readBox({ gateScreen: screen, lastInputAt: 0 }, Date.now())).toMatchObject({ settled: true, box: 'text' });
+    expect(readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, Date.now())).toMatchObject({ settled: true, box: 'text' });
     const session = fakeSession(screen);
     expect(await deliverLine(session, 'hello')).toBe('composer-busy');
     expect(session.writes).toEqual([]);
@@ -571,10 +576,10 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
       const done = deliverLine(session, text, { images: [IMAGE(1), IMAGE(2)] });
       await vi.advanceTimersByTimeAsync(3_000);
       expect(await done).toBe('written');
-      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...frameLine(text).pieces, '\r']);
+      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...frameLine(text, CLAUDE_INPUT).pieces, '\r']);
       // What Press Enter and the hand-back compare: the box held this line.
       expect(box.taken).toHaveLength(1);
-      expect(holdsLine(box.taken[0], { text, pasted: true, images: 2 })).toBe(true);
+      expect(holdsLine(box.taken[0], { text, pasted: true, images: 2 }, CLAUDE_INPUT)).toBe(true);
       vi.useRealTimers();
       resetSubmissionChains();
     }
@@ -742,9 +747,9 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
 
     /** The keys that empty the box as drawn now. */
     function keysFor(session: FakeSession): string[] {
-      const reading = readBox({ gateScreen: session.gateScreen, lastInputAt: -1e12 }, Date.now()) as Extract<SettledBox, { box: 'text' }>;
+      const reading = readBox({ gateScreen: session.gateScreen, lastInputAt: -1e12, lastResizeAt: 0, input: CLAUDE_INPUT }, Date.now()) as Extract<SettledBox, { box: 'text' }>;
       expect(reading).toMatchObject({ settled: true, box: 'text' });
-      return clearKeys(reading.rows);
+      return clearKeys(reading.rows, CLAUDE_INPUT);
     }
 
     it('while waiting for the second placeholder: no text, no Enter, no Esc; the box emptied, row by row, and seen empty; counted as typing once', async () => {
@@ -813,7 +818,7 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
         const { box, session } = await imageBox();
         vi.useFakeTimers();
         const line = cancellable(session, long, [IMAGE(1)]);
-        const { pieces } = frameLine(long);
+        const { pieces } = frameLine(long, CLAUDE_INPUT);
         const upTo = when === 'first piece' ? 2 : 1 + pieces.length;
         for (let tick = 0; tick < 2_000 && session.writes.length < upTo; tick += 1) await vi.advanceTimersByTimeAsync(1);
         expect(session.writes).toHaveLength(upTo);
@@ -855,7 +860,7 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
       line.cancel();
       await vi.advanceTimersByTimeAsync(3_000);
       expect(await line.done).toBe('dropped');
-      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), ...clearKeys(1)]);
+      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), ...clearKeys(1, CLAUDE_INPUT)]);
       expect(box.text()).toBe(IMAGE(1));
       expect(session.typed).toEqual([]);
     });
@@ -905,7 +910,7 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
         if (when === 'during') {
           line.cancel();
           for (let tick = 0; tick < 500 && session.writes.length < 2; tick += 1) await vi.advanceTimersByTimeAsync(1);
-          expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), ...clearKeys(1)]);
+          expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), ...clearKeys(1, CLAUDE_INPUT)]);
         }
         const passed = operator();
         await vi.advanceTimersByTimeAsync(11);

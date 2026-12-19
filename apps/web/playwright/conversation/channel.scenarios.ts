@@ -55,7 +55,7 @@ const nothingNewOff: PaneScenario = {
     await driver.page.waitForTimeout(500);
     for (const id of ['architect', 'builder-codex']) expect(boxFrames(await settledControls(driver, id)), id).toEqual([]);
 
-    // Turned to its conversation, the Claude Code tab asks its Tower once; the codex tab stays silent.
+    // Turned to its conversation, the Claude Code tab asks its Tower once; the codex tab, not turned to its own, stays silent.
     await driver.tab('architect').getByRole('button', { name: 'Conversation view', exact: true }).click();
     await expectConversation(driver.tab('architect'));
     await expect(driver.tab('architect').locator('.cv-view')).toHaveAttribute('data-lines', 'ready');

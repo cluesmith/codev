@@ -1,16 +1,22 @@
 /**
  * One terminal connection's lines from the conversation view (Spec 2141; R8.6, R8.7, R8.9, R13.7).
  *
+ * Two programs take them: Claude Code, and Codex since Spec 2414. The terminal's agent's harness gives
+ * the input profile (`deps.input()`, from the harness definition, R8.1): it is what the line, the keys
+ * and the drafts read the box by and write to it with (`profiles.ts`). A terminal with none (a shell, an
+ * agent of a harness or kind the view takes no input for, one Tower cannot identify) takes nothing.
+ *
  * The page says `line-hello` on every (re)connect and sends a `ping` after it; this answers
  * `input-ready` at once, before anything is awaited, so it always reaches the page before that ping's
- * `pong` and the page knows this Tower takes lines (R8.9). It says `images: true` when the terminal's
- * agent is Claude Code (Spec 2337 R2.3): only then does Tower take a line's attachments.
+ * `pong` and the page knows this Tower takes lines (R8.9). It says `images: true` and `drafts: true`
+ * when the terminal has an input profile (Spec 2337 R2.3, Spec 2414 R8.1): only then does Tower take a
+ * line's attachments and drafts. With none it says nothing.
  *
  * A `line` is answered by exactly one `line-result`, in the order the lines came. It is refused as
  * `rejected`, with nothing written, when it is not one Tower takes: an id that is not a whole number
  * of at least 1, text that is not a string or is longer than `LINE_MAX_BYTES`, nothing but white space
- * once its control characters are removed (detail 3) and no images, a terminal whose agent Tower does
- * not identify as Claude Code (detail 6), or a second line while one is pending on this connection
+ * once its control characters are removed (detail 3) and no images, a terminal with no input profile
+ * (detail 6), or a second line while one is pending on this connection
  * (R8.7). Its attachments (Spec 2337 R2.2) must be a list of at most `LINE_IMAGES_MAX` strings, each
  * one of Tower's own uploads (`ownPasteImage`), and not on a command (`lineIsCommand`): else
  * `rejected`; an upload of Tower's that is gone is `image-missing`, naming which (`missing`, R5.4);
@@ -22,12 +28,13 @@
  * A `key` (Stop, Press Enter, Clear it: plan phase 6) is answered by one `key-result` when it is done,
  * whatever lines are pending: `pressKey` decides and writes it, under the lock behind any line. It is
  * `rejected`, with nothing written, when its id is not a whole number of at least 1 (answered with id
- * 0), its key is not one of R13.7's, it is `shift-tab` (step 3's mode key), or the terminal's agent is
- * not Claude Code (detail 6). A Stop that was written is followed, within `STOP_WATCH_MS`, by a second
- * `key-result` with the same id when Claude Code's box comes to hold text (`composerBusy`), saying
- * whether that text is this connection's last line (`handedBack`, R7.3). Press Enter and the hand-back
- * compare with the last line this connection wrote. A Stop that was written also arms Tower's interrupt
- * watch (`interrupted`), which ends the served turn when the screen shows it ended (R7.5).
+ * 0), its key is not one of R13.7's, it is `shift-tab` (step 3's mode key), or the terminal has no input
+ * profile (detail 6). A Stop that was written to Claude Code is followed, within `STOP_WATCH_MS`, by a
+ * second `key-result` with the same id when its box comes to hold text (`composerBusy`), saying whether
+ * that text is this connection's last line (`handedBack`, R7.3); Codex hands nothing back (Spec 2414 M4),
+ * so its profile runs no such watch (`handBack`). Press Enter and the hand-back compare with the last line
+ * this connection wrote. A Stop that was written also arms Tower's interrupt watch (`interrupted`), which
+ * ends the served turn when the screen shows it ended (R7.5); it acts on Claude Code's terminals only.
  *
  * A Stop from the connection whose own line with images has not had its Enter written cancels that line
  * instead (Spec 2337 R4.8): it waits for no lock, presses nothing, and is answered `written` with
@@ -41,9 +48,8 @@
  * `rejected`, with nothing written, when its id is not a whole number of at least 1 (answered with id
  * 0), its op is not `take`, `put` or `claim`, a text is not a string or is longer than `LINE_MAX_BYTES`,
  * a token is not one, a claim has none, a put's text is nothing but white space once its control
- * characters are removed, a take or put is already pending on this connection, or the terminal's agent
- * is not Claude Code. `input-ready` says `drafts: true`, so a page sends them only to a Tower that takes
- * them.
+ * characters are removed, a take or put is already pending on this connection, or the terminal has no
+ * input profile. `input-ready` says `drafts: true`, so a page sends them only to a Tower that takes them.
  *
  * Nothing here is size: a line never takes or changes the terminal's size (Spec 2202), and the
  * connection hands these frames here before its keyboard input path, never through it.
@@ -59,7 +65,6 @@ import {
   LINE_MAX_BYTES,
   cleanLine,
   lineIsCommand,
-  lineIsPasted,
   uploadKind,
   withAttached,
   type ControlMessage,
@@ -72,7 +77,9 @@ import {
 } from '@cluesmith/codev-types';
 import { ownPasteImage } from '../../paste-images.js';
 import type { BoxClock } from './composer.js';
-import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineProgress, type LineSession } from './deliver-line.js';
+import { deliverLine, lineTextForBox, type DeliverLineOptions, type DeliveredStatus, type LineProgress } from './deliver-line.js';
+import { lineSession, type LineSession, type LineTerminal } from './line-session.js';
+import type { InputProfile } from './profiles.js';
 import { putDraft, takeDraft, type DraftOptions, type DraftOutcome, type TakeRequest } from './draft.js';
 import { pressKey, watchHandBack, type HandBack, type KeyOutcome, type LastLine, type PressedKey, type PressKeyOptions, type WatchHandBackOptions } from './keys.js';
 
@@ -89,9 +96,12 @@ export function isLineFrame(message: unknown): message is ControlMessage & { typ
 const INPUT_KEYS: ReadonlySet<string> = new Set<InputKey>(['escape', 'enter', 'shift-tab', 'clear-composer']);
 
 export interface LineChannelDeps {
-  session: LineSession;
-  /** Whether Tower identifies the terminal's agent as Claude Code (detail 6). A throw counts as no. */
-  isClaudeCode(): boolean;
+  session: LineTerminal;
+  /**
+   * The input profile of the harness of the terminal's agent, as Tower identifies it (detail 6; Spec 2414
+   * R8.1): null when it takes no input from the view. A throw counts as null.
+   */
+  input(): InputProfile | null;
   /** Send a control frame on this connection; a no-op once it closed. */
   send(message: ControlMessage): void;
   log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
@@ -118,15 +128,15 @@ export interface LineChannelDeps {
  * after a later Stop or line is theirs. (The real run on 2.1.346: a Stop's watch saw the next Stop's
  * hand-back and answered it late, as text after its own Stop, and the page's notice turned wrong.)
  */
-const boxTurns = new WeakMap<LineSession, number>();
+const boxTurns = new WeakMap<LineTerminal, number>();
 
-function takeBoxTurn(session: LineSession): number {
+function takeBoxTurn(session: LineTerminal): number {
   const turn = (boxTurns.get(session) ?? 0) + 1;
   boxTurns.set(session, turn);
   return turn;
 }
 
-function boxTurnOf(session: LineSession): number {
+function boxTurnOf(session: LineTerminal): number {
   return boxTurns.get(session) ?? 0;
 }
 
@@ -134,9 +144,9 @@ function boxTurnOf(session: LineSession): number {
  * Each terminal's Stop whose watch for its hand-back is running, by its turn (Issue #2260). A draft then
  * waits its turn rather than taking it: the hand-back is as it was before drafts.
  */
-const stopWatches = new WeakMap<LineSession, number>();
+const stopWatches = new WeakMap<LineTerminal, number>();
 
-function stopWatchRunning(session: LineSession): boolean {
+function stopWatchRunning(session: LineTerminal): boolean {
   const turn = stopWatches.get(session);
   return turn !== undefined && turn === boxTurnOf(session);
 }
@@ -147,10 +157,10 @@ function stopWatchRunning(session: LineSession): boolean {
  * only, never logged or stored; given once, to a claim with that token on this terminal, and dropped
  * there, at {@link DRAFT_KEPT_MS}, or, past {@link KEPT_MAX} on one terminal, the oldest first.
  */
-const keptDrafts = new WeakMap<LineSession, Map<string, { text: string; until: number; timer: ReturnType<typeof setTimeout> }>>();
+const keptDrafts = new WeakMap<LineTerminal, Map<string, { text: string; until: number; timer: ReturnType<typeof setTimeout> }>>();
 
 /** A terminal's takes running now, by token: a claim waits for its take to finish. */
-const takesRunning = new WeakMap<LineSession, Map<string, Promise<unknown>>>();
+const takesRunning = new WeakMap<LineTerminal, Map<string, Promise<unknown>>>();
 
 /** The most taken drafts kept for one terminal: a bound on memory, far past what a person makes in the time. */
 const KEPT_MAX = 32;
@@ -158,7 +168,7 @@ const KEPT_MAX = 32;
 /** A take's or claim's token: letters, digits, `-` and `_`. */
 const TOKEN = new RegExp(`^[A-Za-z0-9_-]{1,${DRAFT_TOKEN_MAX}}$`, 'u');
 
-function keepDraft(session: LineSession, token: string, text: string, now: number): void {
+function keepDraft(session: LineTerminal, token: string, text: string, now: number): void {
   let kept = keptDrafts.get(session);
   if (kept === undefined) {
     kept = new Map();
@@ -174,7 +184,7 @@ function keepDraft(session: LineSession, token: string, text: string, now: numbe
   kept.set(token, { text, until: now + DRAFT_KEPT_MS, timer });
 }
 
-function dropKept(session: LineSession, token: string): void {
+function dropKept(session: LineTerminal, token: string): void {
   const kept = keptDrafts.get(session);
   const entry = kept?.get(token);
   if (entry === undefined) return;
@@ -183,7 +193,7 @@ function dropKept(session: LineSession, token: string): void {
 }
 
 /** The draft kept by `token`, given once: dropped as it is given. Null when none is kept, or its time is up. */
-function claimKept(session: LineSession, token: string, now: number): string | null {
+function claimKept(session: LineTerminal, token: string, now: number): string | null {
   const entry = keptDrafts.get(session)?.get(token);
   if (entry === undefined) return null;
   dropKept(session, token);
@@ -200,6 +210,9 @@ interface Accepted {
   removed: number;
   images: string[];
 }
+
+/** Why a terminal takes nothing from the view: no input profile for its agent (detail 6, Spec 2414 R8.1). */
+const NO_INPUT = 'its terminal is not an agent of a program that takes input from the view';
 
 /** Why a line is not taken, and the status that answers it; nothing is written for either. */
 interface Refusal {
@@ -259,9 +272,9 @@ export class LineChannel {
     while (this.keys.size > 0) await Promise.all([...this.keys]);
   }
 
-  /** What `input-ready` says this connection may send: drafts always; images when the agent is Claude Code (a throw counts as no). */
+  /** What `input-ready` says this connection may send: drafts and images when the terminal has an input profile; else nothing. */
   private inputReady(): InputReadyPayload {
-    return this.notClaudeCode() === null ? { drafts: true, images: true } : { drafts: true };
+    return typeof this.profile() === 'string' ? {} : { drafts: true, images: true };
   }
 
   private line(payload: unknown): void {
@@ -271,8 +284,9 @@ export class LineChannel {
     const images = imagesNote(payload);
     let outcome: Promise<LineStatus>;
     let answer: LineAnswer | null = null;
-    const refusal = id === null ? rejected('its id is not a whole number of at least 1') : this.refusal(payload);
-    if (refusal !== null) {
+    const checked = id === null ? rejected('its id is not a whole number of at least 1') : this.refusal(payload);
+    if (!('input' in checked)) {
+      const refusal = checked;
       this.deps.log('WARN', `line ${id ?? '?'} on ${this.deps.session.id} ${refusal.status} (${bytes ?? '?'} bytes${images}): ${refusal.reason}`);
       answer = refusal.missing === undefined ? { status: refusal.status } : { status: refusal.status, missing: refusal.missing };
       outcome = Promise.resolve(refusal.status);
@@ -288,7 +302,7 @@ export class LineChannel {
         images: attachments.filter(file => uploadKind(file) !== 'document'),
       };
       this.pending = true;
-      outcome = this.deliver(id as number, accepted).finally(() => {
+      outcome = this.deliver(id as number, accepted, checked.input).finally(() => {
         this.pending = false;
       });
       outcome.then(status => {
@@ -305,10 +319,11 @@ export class LineChannel {
   }
 
   /**
-   * Why a line with a good id is not taken, or null when it is. The attachments' files are read last,
-   * once everything else would take the line; one that is not Tower's own outweighs one that is gone.
+   * Why a line with a good id is not taken, or the terminal's input profile when it is. The attachments'
+   * files are read last, once everything else would take the line; one that is not Tower's own outweighs
+   * one that is gone.
    */
-  private refusal(payload: unknown): Refusal | null {
+  private refusal(payload: unknown): Refusal | { input: InputProfile } {
     if (this.pending) return rejected('a line is already pending on this connection');
     const { text, attachments = [] } = payload as { text?: unknown; attachments?: unknown };
     if (typeof text !== 'string') return rejected('its text is not a string');
@@ -323,9 +338,9 @@ export class LineChannel {
     }
     if (attachments.length === 0 && cleanLine(text) === null) return rejected('nothing but white space once control characters are removed');
     if (attachments.length > 0 && lineIsCommand(text)) return rejected('a command carries no images');
-    const notClaudeCode = this.notClaudeCode();
-    if (notClaudeCode !== null) return rejected(notClaudeCode);
-    if (attachments.length === 0) return null;
+    const input = this.profile();
+    if (typeof input === 'string') return rejected(input);
+    if (attachments.length === 0) return { input };
     let owned: Array<'own' | 'missing' | 'not-own'>;
     try {
       owned = attachments.map(entry => (this.deps.ownImage ?? ownPasteImage)(entry));
@@ -338,20 +353,25 @@ export class LineChannel {
       const missing = owned.flatMap((state, index) => (state === 'missing' ? [index] : []));
       return { status: 'image-missing', reason: 'an image is no longer on Tower', missing };
     }
-    return null;
+    return { input };
   }
 
-  /** The delivery, answered whatever happens: a throw is `rejected` before the first byte, `dropped` after. */
-  private async deliver(id: number, line: Accepted): Promise<LineStatus> {
+  /**
+   * The delivery into a box read by `input`, answered whatever happens: a throw is `rejected` before the
+   * first byte, `dropped` after.
+   */
+  private async deliver(id: number, line: Accepted, input: InputProfile): Promise<LineStatus> {
     const progress: LineProgress = { wrote: false, entered: false };
     const attaching = line.images.length > 0 ? { id, progress, cancelled: false } : null;
     const images = attaching !== null ? { images: line.images, cancelled: () => attaching.cancelled } : {};
     this.attaching = attaching;
     takeBoxTurn(this.deps.session);
     try {
-      const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock, ...images });
+      const status = await (this.deps.deliver ?? deliverLine)(this.box(input), line.text, { progress, clock: this.deps.clock, ...images });
       if (status === 'written' || status === 'interrupted') {
-        this.lastLine = { text: line.text, pasted: lineIsPasted(line.text), ...(line.images.length > 0 ? { images: line.images.length } : {}) };
+        // The box may show it as the program's paste placeholder (Codex: past 1,000 characters, Spec 2414 R6.1).
+        const pasted = input.shownAsPlaceholder(lineTextForBox(line.text));
+        this.lastLine = { text: line.text, pasted, ...(line.images.length > 0 ? { images: line.images.length } : {}) };
       }
       return status;
     } catch (err) {
@@ -366,15 +386,15 @@ export class LineChannel {
   private key(payload: unknown): void {
     const id = idOf(payload);
     const key = (payload as { key?: unknown } | null)?.key;
-    const refusal = id === null
+    const input = id === null
       ? 'its id is not a whole number of at least 1'
       : typeof key !== 'string' || !INPUT_KEYS.has(key)
         ? 'it is not a key the view presses'
         : key === 'shift-tab'
           ? 'the mode key is not pressed from the view yet'
-          : this.notClaudeCode();
-    if (refusal !== null) {
-      this.deps.log('WARN', `key ${id ?? '?'} on ${this.deps.session.id} rejected: ${refusal}`);
+          : this.profile();
+    if (typeof input === 'string') {
+      this.deps.log('WARN', `key ${id ?? '?'} on ${this.deps.session.id} rejected: ${input}`);
       this.answerKey({ id: id ?? 0, status: 'rejected' });
       return;
     }
@@ -384,7 +404,7 @@ export class LineChannel {
       this.track(this.cancelled(id as number, attaching.id));
       return;
     }
-    this.track(this.pressed(id as number, key as PressedKey));
+    this.track(this.pressed(id as number, key as PressedKey, input));
   }
 
   /** A Stop that cancelled line `line`: answered once that line is (Spec 2337 R4.8). */
@@ -395,13 +415,16 @@ export class LineChannel {
     this.answerKey({ id, status: 'written', cancelled: true });
   }
 
-  /** Press the key, answer it, and after a Stop that was written watch for the hand-back. */
-  private async pressed(id: number, key: PressedKey): Promise<void> {
+  /**
+   * Press the key in a box read by `input`, answer it, and after a Stop that was written watch for the
+   * hand-back, when the program may hand one back.
+   */
+  private async pressed(id: number, key: PressedKey, input: InputProfile): Promise<void> {
     const started = this.now();
     const last = this.lastLine;
     let outcome: KeyOutcome;
     try {
-      outcome = await (this.deps.press ?? pressKey)(this.deps.session, key, last, { clock: this.deps.clock });
+      outcome = await (this.deps.press ?? pressKey)(this.box(input), key, last, { clock: this.deps.clock });
     } catch (err) {
       // A fault before the first key leaves nothing written; after it, a key may be: say not-writable,
       // never written.
@@ -413,12 +436,13 @@ export class LineChannel {
     if (key === 'escape' && outcome.status === 'written') this.armInterruptWatch(id);
     const turn = key === 'escape' && outcome.status === 'written' ? takeBoxTurn(this.deps.session) : null;
     this.answerKey({ id, ...outcome });
-    if (turn === null) return;
+    // Codex puts no stopped prompt back into its box (Spec 2414 M4, R5.5): nothing to watch for.
+    if (turn === null || !input.handBack) return;
     const superseded = (): boolean => boxTurnOf(this.deps.session) !== turn;
     let back: HandBack | null;
     stopWatches.set(this.deps.session, turn);
     try {
-      back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
+      back = await (this.deps.watch ?? watchHandBack)(this.box(input), last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
     } catch (err) {
       this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the watch after Stop failed: ${describe(err)}`);
       return;
@@ -439,19 +463,19 @@ export class LineChannel {
     const id = idOf(payload);
     const op = (payload as { op?: unknown } | null)?.op;
     const bytes = textBytes(payload);
-    const refusal = id === null ? 'its id is not a whole number of at least 1' : this.draftRefusal(payload);
-    if (refusal !== null) {
-      this.deps.log('WARN', `draft ${id ?? '?'} on ${this.deps.session.id} rejected (${bytes ?? '?'} bytes): ${refusal}`);
+    const input = id === null ? 'its id is not a whole number of at least 1' : this.draftRefusal(payload);
+    if (typeof input === 'string') {
+      this.deps.log('WARN', `draft ${id ?? '?'} on ${this.deps.session.id} rejected (${bytes ?? '?'} bytes): ${input}`);
       this.answerDraft({ id: id ?? 0, status: 'rejected' });
       return;
     }
     // A claim never touches the box: it waits on nothing pending, and nothing waits on it.
     if (op !== 'claim') this.draftPending = true;
-    this.track(this.drafted(id as number, op as 'take' | 'put' | 'claim', payload as Record<string, unknown>, bytes as number));
+    this.track(this.drafted(id as number, op as 'take' | 'put' | 'claim', payload as Record<string, unknown>, bytes as number, input));
   }
 
-  /** Why a draft with a good id is not taken, or null when it is. */
-  private draftRefusal(payload: unknown): string | null {
+  /** Why a draft with a good id is not taken, or the terminal's input profile when it is. */
+  private draftRefusal(payload: unknown): string | InputProfile {
     const { op, text, put, discard, token } = payload as { op?: unknown; text?: unknown; put?: unknown; discard?: unknown; token?: unknown };
     if (op !== 'take' && op !== 'put' && op !== 'claim') return 'its op is not take, put or claim';
     if (this.draftPending && op !== 'claim') return 'a draft is already pending on this connection';
@@ -464,17 +488,17 @@ export class LineChannel {
       if (Buffer.byteLength(value, 'utf8') > LINE_MAX_BYTES) return `a text is longer than ${LINE_MAX_BYTES} bytes`;
     }
     if (op === 'put' && cleanLine(text as string) === null) return 'nothing to put but white space once control characters are removed';
-    return this.notClaudeCode();
+    return this.profile();
   }
 
   /**
-   * Take or put the draft and answer it, whatever happens. A put that throws is answered `dropped` (part
+   * Take or put the draft, in a box read by `input`, and answer it, whatever happens. A put that throws is answered `dropped` (part
    * of it may be in the box); a take that throws, `busy` (its keys only ever empty the box, and the next
    * take reads it afresh). While a Stop's watch for its hand-back runs, `busy`, nothing read or written:
    * the box is the watch's, and the hand-back as it was. Otherwise a put or take is a turn at the box: an
    * earlier Stop's watch does not take its text for a hand-back.
    */
-  private async drafted(id: number, op: 'take' | 'put' | 'claim', payload: Record<string, unknown>, bytes: number): Promise<void> {
+  private async drafted(id: number, op: 'take' | 'put' | 'claim', payload: Record<string, unknown>, bytes: number, input: InputProfile): Promise<void> {
     const started = this.now();
     const session = this.deps.session;
     const token = typeof payload.token === 'string' ? payload.token : null;
@@ -492,7 +516,7 @@ export class LineChannel {
         const request: TakeRequest = { own: payload.text as string };
         if (typeof payload.put === 'string') request.put = cleanLine(payload.put)?.text;
         if (typeof payload.discard === 'string') request.discard = payload.discard;
-        const taking = (this.deps.take ?? takeDraft)(session, request, { clock: this.deps.clock });
+        const taking = (this.deps.take ?? takeDraft)(this.box(input), request, { clock: this.deps.clock });
         if (token !== null) {
           let running = takesRunning.get(session);
           if (running === undefined) {
@@ -510,7 +534,7 @@ export class LineChannel {
       } else {
         takeBoxTurn(this.deps.session);
         const line = cleanLine(payload.text as string) as { text: string };
-        outcome = await (this.deps.put ?? putDraft)(this.deps.session, line.text, { clock: this.deps.clock });
+        outcome = await (this.deps.put ?? putDraft)(this.box(input), line.text, { clock: this.deps.clock });
       }
     } catch (err) {
       // Bytes may have gone out before the fault: a put says so; a take, whose keys only empty the box,
@@ -537,10 +561,13 @@ export class LineChannel {
     }
   }
 
-  /** Why the terminal does not take keys, or null when its agent is Claude Code (detail 6). */
-  private notClaudeCode(): string | null {
+  /**
+   * The terminal's input profile (detail 6, Spec 2414 R8.1), or why it takes nothing from the view: no
+   * profile for its agent, or the identification failed.
+   */
+  private profile(): InputProfile | string {
     try {
-      return this.deps.isClaudeCode() ? null : 'its terminal is not a Claude Code agent';
+      return this.deps.input() ?? NO_INPUT;
     } catch (err) {
       return `its agent could not be identified: ${describe(err)}`;
     }
@@ -567,6 +594,11 @@ export class LineChannel {
 
   private now(): number {
     return this.deps.clock?.now() ?? Date.now();
+  }
+
+  /** The terminal as the line path reads and writes it, with its program's input profile. */
+  private box(input: InputProfile): LineSession {
+    return lineSession(this.deps.session, input);
   }
 }
 

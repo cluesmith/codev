@@ -48,7 +48,7 @@ const COLS = 100;
 const ROWS = 30;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type StandinSession = DeliverySession & { gateScreen: SessionScreen };
+type StandinSession = DeliverySession & { gateScreen: SessionScreen; lastResizeAt: number };
 
 interface Standin {
   session: StandinSession;
@@ -75,6 +75,7 @@ async function startStandin(...args: string[]): Promise<Standin> {
     lastDataAt: Date.now(),
     inputSeq: 0,
     lastInputAt: 0,
+    lastResizeAt: 0,
     info: { cols: COLS, rows: ROWS },
     command: 'codex',
     launchArgs: [] as string[],
@@ -253,6 +254,7 @@ describe('Issue #2427: stand-in apps under a real pty, through the production de
     const session = {
       gateScreen: standin.session.gateScreen,
       get lastInputAt() { return standin.session.lastInputAt; },
+      get lastResizeAt() { return standin.session.lastResizeAt; },
       get inputSeq() { return standin.session.inputSeq; },
       write: (data: string) => { writes.push(data); return standin.session.write(data); },
     };

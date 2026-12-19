@@ -13,6 +13,7 @@ import { vi } from 'vitest';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { readBox, type BoxReading } from '../composer.js';
 import { CAPTURE_NAMES, type Capture, type Expected } from '../../live/__tests__/harness.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 /** One reading: the capture time of the bytes fed so far, and what was read. */
 export interface Reading {
@@ -44,7 +45,7 @@ export function replayReadings(capture: Capture): Reading[] {
   vi.useFakeTimers();
   try {
     const screen = new SessionScreen(capture.cols, capture.rows);
-    const session = { gateScreen: screen, lastInputAt: 0 };
+    const session = { gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT };
     const parse = (): void => {
       vi.advanceTimersByTime(0);
       if (screen.hasUnparsedOutput) throw new Error(`${capture.name}: the mirror did not parse what was fed`);
