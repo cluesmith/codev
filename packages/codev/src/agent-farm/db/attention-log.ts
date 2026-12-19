@@ -16,7 +16,7 @@ import type { LoggedItem, LoggedList } from '../servers/decisions/logged-list.js
 import type { DbAttentionItemRuling, DbAttentionItemText, DbAttentionRemovedWorkspace } from './types.js';
 
 /** What the key of a removed workspace's kept rows begins with. No absolute path on any platform does. */
-const REMOVED_KEY_PREFIX = 'removed:';
+export const REMOVED_KEY_PREFIX = 'removed:';
 
 /** The key a removed workspace's kept rows are under, for its `attention_removed_workspace` row. */
 export function removedWorkspaceKey(id: string): string {
@@ -237,6 +237,7 @@ export function assignClosingLines(
 export interface LoggedCounts {
   items: number;
   requests: number;
+  followups?: number;
 }
 
 /**
@@ -246,8 +247,10 @@ export interface LoggedCounts {
 export function countLogged(db: Database.Database, workspacePath: string): LoggedCounts | null {
   const { items } = db.prepare('SELECT COUNT(*) AS items FROM attention_item WHERE workspace_path = ?').get(workspacePath) as { items: number };
   const threads = db.prepare('SELECT DISTINCT item_id FROM attention_thread WHERE workspace_path = ?').all(workspacePath) as Array<{ item_id: string }>;
-  if (items === 0 && threads.length === 0) return null;
-  return { items, requests: threads.filter((thread) => isRequestId(thread.item_id)).length };
+  const { followups } = db.prepare('SELECT COUNT(*) AS followups FROM attention_followup WHERE workspace_path = ?')
+    .get(workspacePath) as { followups: number };
+  if (items === 0 && threads.length === 0 && followups === 0) return null;
+  return { items, requests: threads.filter((thread) => isRequestId(thread.item_id)).length, ...(followups > 0 && { followups }) };
 }
 
 /**
@@ -265,7 +268,7 @@ export function keepForRemovedWorkspace(
   if (kept === null) return null;
   const { name, now, id = randomUUID() } = removal;
   db.prepare('INSERT INTO attention_removed_workspace (id, workspace_path, name, removed_at) VALUES (?, ?, ?, ?)').run(id, workspacePath, name, now);
-  for (const table of ['attention_item', 'attention_thread', 'attention_request_done']) {
+  for (const table of ['attention_item', 'attention_thread', 'attention_request_done', 'attention_followup']) {
     db.prepare(`UPDATE ${table} SET workspace_path = ? WHERE workspace_path = ?`).run(removedWorkspaceKey(id), workspacePath);
   }
   return kept;
@@ -396,7 +399,8 @@ export function readRemovedWorkspaces(db: Database.Database): DbAttentionRemoved
 
 /** Every `workspace_path` that has something logged, a removed workspace's key included. */
 export function readLoggedWorkspaceKeys(db: Database.Database): string[] {
-  return (db.prepare('SELECT workspace_path FROM attention_item UNION SELECT workspace_path FROM attention_thread').all() as Array<{ workspace_path: string }>)
+  return (db.prepare(`SELECT workspace_path FROM attention_item UNION SELECT workspace_path FROM attention_thread
+    UNION SELECT workspace_path FROM attention_followup`).all() as Array<{ workspace_path: string }>)
     .map((row) => row.workspace_path);
 }
 

@@ -22,7 +22,8 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
-import { isRequestId, requestTitleLine, type DecisionItem, type DecisionQaEntry, type DecisionRequest, type DecisionRequests, type DecisionsDocument, type DecisionThread, type StuckTerminal } from '@cluesmith/codev-types';
+import { isFollowupId, isRequestId, requestTitleLine, type DecisionItem, type DecisionQaEntry, type DecisionRequest, type DecisionRequests, type DecisionsDocument, type DecisionThread, type StuckTerminal } from '@cluesmith/codev-types';
+import { activeFollowups, readFollowup } from '../../db/attention-followups.js';
 import { isRequestDone, readRequests, readThreads, waitsOnOwner, wasDismissed, type StoredRequest } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
@@ -179,6 +180,23 @@ export function recordedRequests(reader: ThreadReader): DecisionRequests {
   };
 }
 
+/** These follow-ups are the workspace page's Tracking data, not part of either request bucket. */
+export function recordedTracking(reader: ThreadReader): DecisionRequests {
+  const requests = recordedRequests(reader);
+  const followups = activeFollowups(reader.db, reader.workspacePath);
+  return followups.length === 0 ? requests : { ...requests, followups };
+}
+
+export function followupThread(reader: ThreadReader, id: string): DecisionThread | null {
+  const followup = readFollowup(reader.db, { workspacePath: reader.workspacePath, itemId: id });
+  return followup === null ? null : { id, open: followup.endedAt === null, qa: [], followup };
+}
+
+export function followupReplyMessage(id: string, title: string, text: string): string {
+  const quoted = normalizeRemoteBody(text).trim().split('\n').map((line) => `> ${line}`).join('\n');
+  return `REPLY ${id}: ${title}\n${quoted}\n\nPost news: afx attention answer ${shellWord(id)} --file <file>`;
+}
+
 /** A stored request as a page reads it; History's card of an ended one too (Spec 2338). */
 export function requestOnPage(db: Database.Database, request: StoredRequest): DecisionRequest {
   return {
@@ -251,8 +269,9 @@ export function withItemThreads<T extends Pick<DecisionsDocument, 'version' | 'i
   const architects = reader.architects();
   // Spec 2269: an id beginning `request.` is kept for requests. An item the file gives one takes no
   // question and shows no request's thread, so an item and a request never share one.
-  const threads = readThreads(reader.db, reader.workspacePath, document.items.map((item) => item.id).filter((id) => !isRequestId(id)));
-  const added = document.items.map((item) => (isRequestId(item.id)
+  const reserved = (id: string) => isRequestId(id) || isFollowupId(id);
+  const threads = readThreads(reader.db, reader.workspacePath, document.items.map((item) => item.id).filter((id) => !reserved(id)));
+  const added = document.items.map((item) => (reserved(item.id)
     ? { questionTo: null, recorded: [] }
     : {
         questionTo: hasOwnId(item) ? questionRecipient(item.id, architects) : null,
@@ -272,7 +291,7 @@ export function withItemThreads<T extends Pick<DecisionsDocument, 'version' | 'i
  */
 export function withThreads(document: DecisionsDocument, reader: ThreadReader): DecisionsDocument {
   const threaded = withItemThreads(document, reader);
-  const requests = recordedRequests(reader);
+  const requests = recordedTracking(reader);
   return { ...threaded, requests, version: versionOf([threaded.version, requests]) };
 }
 

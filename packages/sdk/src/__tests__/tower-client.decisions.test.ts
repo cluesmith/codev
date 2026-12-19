@@ -317,3 +317,18 @@ describe('getDecisionImage', () => {
       .toEqual({ kind: 'unreachable', error: 'Request timeout' });
   });
 });
+
+describe('architect follow-up writes', () => {
+  it('uses the local workspace follow-up routes with the architect name', async () => {
+    const id = 'followup.1a2b3c4d';
+    const verdict = { ok: true, id };
+    const { client, calls } = clientWith({ status: 200, body: verdict });
+    const open = { title: 'Migration check', owes: 'An update for the owner', from: 'review' };
+    expect(await client.openDecisionFollowup(WS, open)).toMatchObject({ kind: 'verdict', verdict });
+    expect(await client.endDecisionFollowup(WS, { id, from: 'review' })).toMatchObject({ kind: 'verdict', verdict });
+    expect(calls.map(({ url, init }) => [url, init.method, JSON.parse(init.body as string)])).toEqual([
+      [`${BASE}/followups`, 'POST', open],
+      [`${BASE}/followups/done`, 'POST', { id, from: 'review' }],
+    ]);
+  });
+});

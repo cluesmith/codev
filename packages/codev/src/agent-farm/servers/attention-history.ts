@@ -10,6 +10,7 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import {
   ATTENTION_HISTORY_MAX_LIMIT,
+  isFollowupId,
   isRequestId,
   type AttentionHistoryEntry,
   type AttentionHistoryOutcome,
@@ -28,6 +29,7 @@ import {
   removedWorkspaceKey,
   type ItemTimes,
 } from '../db/attention-log.js';
+import { findFollowupRows, followupWithPosts, postsOf, type DbFollowup } from '../db/attention-followups.js';
 import { readRequestTimes, readThreads, type RequestTimes } from '../db/attention-thread.js';
 import type { DbAttentionRemovedWorkspace, DbAttentionThread } from '../db/types.js';
 import { isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
@@ -139,6 +141,8 @@ export interface Chosen {
   source: { type: 'item'; times: ItemTimes } | { type: 'request'; times: RequestTimes };
 }
 
+type LogChosen = Chosen | (Omit<Chosen, 'source'> & { source: { type: 'followup'; row: DbFollowup } });
+
 /** How an entry ended and the time it is listed by, the first that applies (the spec's table). */
 export function chosenItem(times: ItemTimes, removedAt: number | null): Chosen {
   const endedAt = times.leftAt ?? removedAt;
@@ -155,11 +159,30 @@ export function chosenRequest(times: RequestTimes, removedAt: number | null): Ch
   return { ...common, outcome: times.doneAt === null ? 'workspace-removed' : 'ended', at: endedAt };
 }
 
+function chosenFollowup(row: DbFollowup, removedAt: number | null): LogChosen {
+  const endedAt = row.ended_at ?? removedAt;
+  return {
+    source: { type: 'followup', row },
+    startedAt: row.opened_at,
+    endedAt,
+    at: endedAt ?? row.opened_at,
+    outcome: endedAt === null ? 'open' : row.ended_at === null ? 'workspace-removed' : 'ended',
+  };
+}
+
 /** Newest first. Equal times: items before requests, then the later row first, so two reads agree. */
 export function newestFirst(a: Chosen, b: Chosen): number {
   if (a.at !== b.at) return b.at - a.at;
   if (a.source.type !== b.source.type) return a.source.type === 'item' ? -1 : 1;
   return b.source.times.row - a.source.times.row;
+}
+
+function logNewestFirst(a: LogChosen, b: LogChosen): number {
+  if (a.at !== b.at) return b.at - a.at;
+  if (a.source.type !== 'followup' && b.source.type !== 'followup') return newestFirst(a as Chosen, b as Chosen);
+  if (a.source.type !== 'followup') return -1;
+  if (b.source.type !== 'followup') return 1;
+  return b.source.row.id - a.source.row.id;
 }
 
 /** What an item's entry is listed with as its word: for `ruled`, the word, or the first line of the comment when it names none. */
@@ -187,29 +210,45 @@ export function readAttentionHistory(db: Database.Database, query: AttentionHist
     const all = [
       ...readItemTimes(db, filter).map((times) => chosenItem(times, workspaces.removedAt(times.workspacePath))),
       ...readRequestTimes(db, filter).map((times) => chosenRequest(times, workspaces.removedAt(times.workspacePath))),
+      ...findFollowupRows(db, filter).map((row) => chosenFollowup(row, workspaces.removedAt(row.workspace_path))),
     ]
       .filter((entry) => (query.open === true || entry.outcome !== 'open') && (since === null || entry.at >= since))
-      .sort(newestFirst);
+      .sort(logNewestFirst);
     const chosen = query.limit === undefined ? all : all.slice(0, query.limit);
     return { ok: true, entries: withWords(db, chosen, workspaces), more: chosen.length < all.length };
   })();
 }
 
 /** The chosen entries with their texts, rulings, questions and answers. */
-function withWords(db: Database.Database, chosen: readonly Chosen[], workspaces: LoggedWorkspaces): AttentionHistoryEntry[] {
+function withWords(db: Database.Database, chosen: readonly LogChosen[], workspaces: LoggedWorkspaces): AttentionHistoryEntry[] {
   // Each workspace's threads in one read, whatever the number of its entries.
   const idsOf = new Map<string, Set<string>>();
+  const followupRows: number[] = [];
   for (const { source } of chosen) {
+    if (source.type === 'followup') {
+      followupRows.push(source.row.id);
+      continue;
+    }
     const { workspacePath, itemId } = source.times;
     // Spec 2269: an item the file gives a request's id shows no request's thread.
-    if (source.type === 'item' && isRequestId(itemId)) continue;
+    if (source.type === 'item' && (isRequestId(itemId) || isFollowupId(itemId))) continue;
     const ids = idsOf.get(workspacePath) ?? new Set();
     idsOf.set(workspacePath, ids.add(itemId));
   }
   const threads = new Map([...idsOf].map(([key, ids]) => [key, readThreads(db, key, [...ids])] as const));
+  const postsByRow = postsOf(db, followupRows);
   const threadOf = ({ workspacePath, itemId }: ItemTimes | RequestTimes): DbAttentionThread[] => threads.get(workspacePath)?.get(itemId) ?? [];
 
   return chosen.map(({ source, outcome, at, startedAt, endedAt }): AttentionHistoryEntry => {
+    if (source.type === 'followup') {
+      const row = source.row;
+      const followup = followupWithPosts(row, postsByRow.get(row.id) ?? []);
+      return {
+        type: 'followup', id: followup.id, title: followup.title, workspace: workspaces.describe(row.workspace_path),
+        outcome, at: iso(at), startedAt: iso(startedAt), endedAt: isoOrNull(endedAt),
+        kind: null, word: null, texts: [], rulings: [], closingLine: null, qa: [], followup,
+      };
+    }
     const { workspacePath, itemId } = source.times;
     const common = {
       type: source.type,
@@ -243,7 +282,7 @@ function withWords(db: Database.Database, chosen: readonly Chosen[], workspaces:
         liftedAt: isoOrNull(ruling.lifted_at),
       })),
       closingLine: times.closingLine,
-      qa: isRequestId(itemId) ? [] : recordedEntries(db, threadOf(times)),
+      qa: (isRequestId(itemId) || isFollowupId(itemId)) ? [] : recordedEntries(db, threadOf(times)),
     };
   });
 }

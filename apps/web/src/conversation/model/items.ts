@@ -24,6 +24,7 @@
 import {
   conversationPairPart,
   leadingImagePlaceholders,
+  splitAttached,
   type ConversationAssistantEntry,
   type ConversationBlock,
   type ConversationEntry,
@@ -71,6 +72,11 @@ export interface PromptItem extends ItemBase {
   queued: boolean;
   origin: string | null;
   parts: PromptPart[];
+  /**
+   * The paths of the documents attached to it (Issue #2460): the `Attached: <path>` lines Tower wrote after
+   * the person's text, taken out of its last text part, which no longer holds them.
+   */
+  documents?: string[];
 }
 
 /** A prompt that is only messages, or that something other than the person injected (R5.2, R5.8). */
@@ -247,6 +253,22 @@ function withoutImagePlaceholders(text: string, images: number): string {
   return text;
 }
 
+/**
+ * Take the documents Tower wrote after a prompt's text (Issue #2460) out of its last text part (its images
+ * may be recorded after it): they are drawn by name, never as the path. A part left with no text goes.
+ */
+function takeDocuments(parts: PromptPart[]): string[] {
+  let at = parts.length - 1;
+  while (at >= 0 && parts[at]!.type === 'image') at -= 1;
+  const last = parts[at];
+  if (last?.type !== 'text') return [];
+  const { text, documents } = splitAttached(last.text);
+  if (documents.length === 0) return [];
+  if (text.trim() === '') parts.splice(at, 1);
+  else parts[at] = { type: 'text', text };
+  return documents;
+}
+
 function promptParts(entry: ConversationUserEntry): PromptPart[] {
   const origin = entry.origin?.kind;
   const parts: PromptPart[] = [];
@@ -379,6 +401,11 @@ class Builder {
     const parts = promptParts(entry);
     const onlyMessages = parts.length > 0 && parts.every(part => part.type === 'message');
     const kind = onlyMessages || !isPersonOrigin(origin ?? undefined) ? 'message' : 'prompt';
+    if (kind === 'prompt') {
+      const documents = takeDocuments(parts);
+      this.items.push({ ...base, kind, queued: entry.queued === true, origin, parts, ...(documents.length > 0 ? { documents } : {}) });
+      return;
+    }
     this.items.push({ ...base, kind, queued: entry.queued === true, origin, parts });
   }
 

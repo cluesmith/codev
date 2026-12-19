@@ -10,8 +10,10 @@
  *   `session`, the initial window (or the entries after the cursor), then whatever is pushed, and a
  *   `ping` every 15 s; with the setting off, `hello { supported: false, reason: 'setting-off' }`;
  * - `GET api/conversation/<id>/entries?before=<cursor>[&limit=<n>]`: a page back (R13.2);
- * - `POST api/paste-image` (Spec 2337): as Tower's route: a path for a PNG, JPEG, GIF or WebP by its bytes,
- *   415 for anything else, 413 over the limit; or the next scripted failure.
+ * - `POST api/paste-image` (Spec 2337, Issue #2460): as Tower's route, by Tower's own check
+ *   (`uploadExtension`): a path for an image or a PDF by its bytes, or text under a `?name=` with a text
+ *   extension, kept under that name made safe; 415 for anything else, 413 over the limit; or the next
+ *   scripted failure.
  *
  * Each browser context is its own Tower: the setting, the event streams and the counts belong to the
  * `codev-stub-tower` cookie the fixture driver sets (two contexts given one cookie are two devices on
@@ -50,7 +52,11 @@ import {
   CONVERSATION_WINDOW_BYTES,
   CONVERSATION_WINDOW_ITEMS,
   ConversationItemCounter,
+  NOT_ATTACHABLE,
   PASTE_IMAGE_MAX_BYTES,
+  imageExtension,
+  uploadExtension,
+  uploadStem,
   type ConversationEntriesPage,
   type ConversationEntry,
   type ConversationLiveEvent,
@@ -187,17 +193,8 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return text === '' ? {} : JSON.parse(text);
 }
 
-/** What the bytes are, as Tower's route reads them (Spec 2337 R1.2): the file's extension, or null. */
-function imageKind(bytes: Buffer): string | null {
-  const head = bytes.toString('latin1', 0, 12);
-  if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'png';
-  if (head.startsWith('\xff\xd8\xff')) return 'jpg';
-  if (/^GIF8[79]a/.test(head)) return 'gif';
-  return /^RIFF[^]{4}WEBP/.test(head) ? 'webp' : null;
-}
-
 /** `POST api/paste-image`: kept, refused as Tower refuses, or failed as scripted; held while told to. */
-async function takeUpload(uploads: StubUploads, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function takeUpload(uploads: StubUploads, req: IncomingMessage, res: ServerResponse, name: string | null): Promise<void> {
   const upload: UploadSeen = { type: req.headers['content-type'] ?? '', status: null, path: null, bytes: null };
   uploads.seen.push(upload);
   const failure = uploads.failures.shift();
@@ -224,11 +221,12 @@ async function takeUpload(uploads: StubUploads, req: IncomingMessage, res: Serve
     answer(failure.status, failure.reason === undefined ? {} : { error: failure.reason });
     return;
   }
-  const kind = imageKind(body);
-  if (body.length > PASTE_IMAGE_MAX_BYTES) answer(413, { error: 'Image too large' });
-  else if (kind === null) answer(415, { error: 'Not an image: PNG, JPEG, GIF or WebP only' });
+  const extension = uploadExtension(body, name);
+  if (body.length > PASTE_IMAGE_MAX_BYTES) answer(413, { error: 'File too large' });
+  else if (extension === null) answer(415, { error: NOT_ATTACHABLE });
   else {
-    upload.path = `/stub-tower/paste-images/paste-${randomUUID()}.${kind}`;
+    const stem = imageExtension(body) === null ? `-${uploadStem(name ?? '')}` : '';
+    upload.path = `/stub-tower/paste-images/paste-${randomUUID()}${stem}.${extension}`;
     upload.bytes = body.length;
     answer(200, { path: upload.path });
   }
@@ -356,7 +354,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   }
 
   if (path === 'api/paste-image' && method === 'POST') {
-    await takeUpload(tower.uploads, req, res);
+    await takeUpload(tower.uploads, req, res, url.searchParams.get('name'));
     return true;
   }
 

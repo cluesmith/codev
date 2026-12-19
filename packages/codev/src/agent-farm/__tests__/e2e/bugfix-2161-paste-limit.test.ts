@@ -35,7 +35,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { PASTE_IMAGE_MAX_BYTES, pasteImageTooLargeMessage } from '@cluesmith/codev-types';
+import { NOT_ATTACHABLE, PASTE_IMAGE_MAX_BYTES, pasteImageTooLargeMessage } from '@cluesmith/codev-types';
 import { closeWorkspaceShells, startWorkspace } from './workspace-shells.js';
 
 const TOWER_PORT = process.env.TOWER_TEST_PORT;
@@ -243,14 +243,14 @@ for (const via of ['the paste shortcut', 'a paste event'] as const) {
     expect(await shell.screen()).not.toContain(text);
   });
 
-  test(`a file that is not an image, by ${via}: Tower refuses it, the terminal says why, and no path is pasted (Spec 2337 R1.2)`, async ({ page }) => {
+  test(`a file that is not an image, by ${via}: Tower refuses it, the terminal says why, and no path is pasted (Spec 2337 R1.2, Issue #2460)`, async ({ page }) => {
     const shell = await openShell(page);
     const answered = page.waitForResponse((response) => isPasteImage(response.url()), { timeout: 15_000 });
 
     await paste(page, via, { imageBytes: 4096, notAnImage: true });
 
     expect((await answered).status()).toBe(415);
-    await expect.poll(shell.screen, { timeout: 10_000 }).toContain('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]');
+    await expect.poll(shell.screen, { timeout: 10_000 }).toContain(`[Image upload failed: ${NOT_ATTACHABLE}]`);
     expect(shell.sentCount(PASTE_DIR)).toBe(0);
   });
 

@@ -82,8 +82,22 @@ export const TOO_LARGE: InputFile = {
   buffer: Buffer.concat([SQUARE.buffer, Buffer.alloc(PASTE_IMAGE_MAX_BYTES + 1 - SQUARE.buffer.length)]),
 };
 
-/** Not an image, and says so. */
+/** A text file (Issue #2460): a document, taken by its name, shown by name and size. */
 export const NOTES: InputFile = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Some invented notes.\n') };
+
+/** A PDF (Issue #2460), invented: its first bytes are what Tower reads. */
+export const PAPER: InputFile = {
+  name: 'paper.pdf',
+  mimeType: 'application/pdf',
+  buffer: Buffer.from('%PDF-1.7\n% An invented paper.\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1'),
+};
+
+/** A Word file (Issue #2460): not on the list, refused in place, saying office files are not taken. */
+export const LETTER: InputFile = {
+  name: 'letter.docx',
+  mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  buffer: Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('an invented letter')]),
+};
 
 /** A type Claude Code does not take. */
 export const HEIC: InputFile = { name: 'photo.heic', mimeType: 'image/heic', buffer: Buffer.from('an invented photo') };

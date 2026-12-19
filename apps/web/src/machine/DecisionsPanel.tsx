@@ -56,6 +56,7 @@ import {
   decisionsFileProblemText,
   DecisionCard,
   DecisionsHostProvider,
+  FollowupDetails,
   HeldDrafts,
   PendingWord,
   RequestCard,
@@ -88,7 +89,7 @@ import {
   rulingInputs,
   withStuckRow,
 } from './decisionsList.js';
-import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineRequestRow, MachineStuckRow, RequestTarget } from './decisionsList.js';
+import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineFollowupRow, MachineRequestRow, MachineStuckRow, RequestTarget } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { readProblem, readProblemText } from './machineReads.js';
 import type { ReadSnapshot } from './machineReads.js';
@@ -171,7 +172,10 @@ function patchedReport(report: MachineDecisionsReport, patch: Omit<ReportPatch, 
         const { ruledMarkdown: _ruled, requests: _requests, stuck: _stuck, ...open } = doc;
         next = { ...next, hasFile: true, filePath: open.path, open, reason: null };
       }
-      if (requests) next = { ...next, requests };
+      if (requests) {
+        const { followups, ...requestOnly } = requests;
+        next = { ...next, requests: requestOnly, followups };
+      }
       return next;
     }),
   };
@@ -198,6 +202,7 @@ function panelList(list: MachineDecisionsList): PanelList {
     notes: list.notes,
     requests: list.requests,
     tracked: list.tracked,
+    followups: list.followups,
     stuck: list.stuck,
     rows: list.rows.map(panelRow),
     groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
@@ -241,7 +246,7 @@ function isEscape(event: KeyboardEvent): boolean {
   return event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229;
 }
 
-function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, trackedRows, expanded, slots, heldSlot, onTrackedFocus, onDocument, onRequests, onHolds, onUnsent, onRulingDone, onEscape }: {
+function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, trackedRows, followupRows, expanded, slots, heldSlot, onTrackedFocus, onDocument, onRequests, onHolds, onUnsent, onRulingDone, onEscape }: {
   path: string;
   name: string;
   /** Its entry in the latest read; null after it left the read (it stopped). */
@@ -252,6 +257,7 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
   requestRows: readonly MachineRequestRow[];
   /** Spec 2299: its tracked requests' rows; each shows its card wherever its row gives it a place, which a folded one does not. */
   trackedRows: readonly MachineRequestRow[];
+  followupRows: readonly MachineFollowupRow[];
   expanded: ReadonlySet<string>;
   slots: ReadonlyMap<string, HTMLElement>;
   heldSlot: HTMLElement | undefined;
@@ -333,6 +339,15 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
           row.key,
         );
       })}
+      {followupRows.map((row) => {
+        const slot = slots.get(row.key);
+        if (!slot) return null;
+        return createPortal(
+          <RequestCard followup={row.followup} to={row.followup.architect} ruling={store.ruling} handlers={store.handlers} aside />,
+          slot,
+          row.key,
+        );
+      })}
     </DecisionsHostProvider>
   );
 }
@@ -406,7 +421,7 @@ function DecisionRowView({ row, expanded, unsent, onToggle, bodyRef, base, ide, 
  * keeps its workspace and age.
  */
 function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde }: {
-  row: MachineRequestRow;
+  row: MachineRequestRow | MachineFollowupRow;
   expanded: boolean;
   onToggle: () => void;
   bodyRef: (element: HTMLElement | null) => void;
@@ -418,7 +433,9 @@ function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde
 }) {
   const bodyId = useId();
   // An open row shows its thread itself.
-  const state = expanded ? null : row.state;
+  const request = 'request' in row ? row : null;
+  const followup = 'followup' in row ? row.followup : null;
+  const state = expanded ? null : request?.state ?? null;
   const dashboard = decisionDashboardTarget({ workspaceName: row.workspaceName, itemId: '' }, base);
   return (
     <li className="codev-machine-decision codev-machine-request" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
@@ -428,7 +445,7 @@ function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde
           className="codev-machine-chevron"
           aria-expanded={expanded}
           aria-controls={expanded ? bodyId : undefined}
-          aria-label={`${expanded ? 'Hide' : 'Show'} ${row.workspaceName}'s request: ${row.title}`}
+          aria-label={`${expanded ? 'Hide' : 'Show'} ${row.workspaceName}'s ${followup ? 'follow-up' : 'request'}: ${row.title}`}
           onClick={onToggle}
         >
           <ChevronRight aria-hidden="true" focusable="false" size={14} />
@@ -439,13 +456,14 @@ function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde
               them, so the row does not say them again (Issue #2459); its fold control still names the request. */}
           {!expanded && <span className="codev-machine-decision__question" onClick={onToggle}>{row.title}</span>}
           <span className="codev-machine-decision__meta">
-            {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
-            {state && (
+            {request?.age && <span className="codev-machine-muted codev-machine-nowrap">{request.age}</span>}
+            {request && state && (
               <span className={state === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
-                {row.pending === null ? state : <PendingWord itemId={row.request.id} number={row.pending} label={state} showLabel />}
+                {request.pending === null ? state : <PendingWord itemId={request.request.id} number={request.pending} label={state} showLabel />}
               </span>
             )}
           </span>
+          {followup && !expanded && <FollowupDetails {...followup} />}
         </div>
         <OpenIcons
           dashboard={dashboard}
@@ -1067,13 +1085,13 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
         </div>
       ))}
       {shown && requestGroup('responding', 'Responding', shown.requests.filter(isResponding))}
-      {shown && shown.tracked.length > 0 && (
+      {shown && shown.tracked.length + shown.followups.length > 0 && (
         <details className="codev-machine-decisions__tracking">
           <summary className="codev-machine-decisions__group-heading">
-            Tracking <span className="codev-machine-decisions__group-count">{shown.tracked.length}</span>
+            Tracking <span className="codev-machine-decisions__group-count">{shown.tracked.length + shown.followups.length}</span>
           </summary>
           <ul className="codev-machine-decisions__list">
-            {shown.tracked.map((row) => (
+            {[...shown.tracked, ...shown.followups].map((row) => (
               <RequestRowView
                 key={row.key}
                 row={row}
@@ -1098,6 +1116,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
           rows={view?.rows.filter((row) => row.workspacePath === path) ?? []}
           requestRows={view?.requests.filter((row) => row.workspacePath === path) ?? []}
           trackedRows={view?.tracked.filter((row) => row.workspacePath === path) ?? []}
+          followupRows={view?.followups.filter((row) => row.workspacePath === path) ?? []}
           expanded={open}
           slots={slots}
           heldSlot={slots.get(`held:${path}`)}

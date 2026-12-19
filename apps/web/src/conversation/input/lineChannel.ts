@@ -54,6 +54,7 @@ import {
   STOP_WATCH_MS,
   cleanLine,
   lineAnswerWaitMs,
+  withAttached,
   type DraftPayload,
   type DraftStatus,
   type KeyRefusal,
@@ -95,8 +96,8 @@ export type Readiness = 'checking' | 'ready' | 'not-connected' | 'unsupported';
 export type ImagesTaken = 'taken' | 'old-tower' | 'not-this-agent';
 
 /**
- * An image a line carries (Spec 2337): Tower's path for its upload, and the page's own copy, to draw it
- * (R6.1: nothing is fetched) and to bring it back with the line.
+ * A file a line carries (Spec 2337; Issue #2460): Tower's path for its upload, and the page's own copy, to
+ * draw it (R6.1: nothing is fetched) and to bring it back with the line.
  */
 export interface LineImage {
   /** What Tower's upload route answered, named in the `line` frame's `attachments`. */
@@ -105,6 +106,13 @@ export interface LineImage {
   name: string;
   /** An object URL of `file`, made by the box; the line's once sent, for the view to draw and revoke. */
   preview: string;
+  /** An image Claude Code attaches, or a document whose path goes after the text (Issue #2460). */
+  kind: 'image' | 'document';
+}
+
+/** How many of a line's files are images: what Claude Code attaches, and what a line's answer may wait on (Issue #2460). */
+export function imageCount(files: readonly Pick<LineImage, 'kind'>[] | undefined): number {
+  return files?.filter(file => file.kind === 'image').length ?? 0;
 }
 
 /**
@@ -296,7 +304,9 @@ export class LineChannel {
   send(text: string, images: readonly LineImage[] = []): SendResult {
     const cleaned = cleanLine(text) ?? (images.length > 0 ? { text: '', removed: 0 } : null);
     if (cleaned === null) return { sent: false, reason: 'empty' };
-    if (encoder.encode(cleaned.text).length > LINE_MAX_BYTES) return { sent: false, reason: 'too-long' };
+    // What Tower writes: the text, and each document's path after it (Issue #2460).
+    const documents = images.filter(file => file.kind === 'document').map(file => file.path);
+    if (encoder.encode(withAttached(cleaned.text, documents)).length > LINE_MAX_BYTES) return { sent: false, reason: 'too-long' };
     if (images.length > LINE_IMAGES_MAX) return { sent: false, reason: 'too-many-images' };
     if (this.readiness !== 'ready') {
       // The reason is the state at the press: the wake below moves it on to `checking` at once.
@@ -594,7 +604,7 @@ export class LineChannel {
       this.stale = true;
       this.readiness = 'not-connected';
       this.publish();
-    }, lineAnswerWaitMs(line.images?.length ?? 0));
+    }, lineAnswerWaitMs(imageCount(line.images)));
   }
 
   /** The lines still waiting are not sent. */

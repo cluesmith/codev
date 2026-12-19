@@ -27,12 +27,12 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { lineIsPasted } from '@cluesmith/codev-types';
+import { lineIsPasted, withAttached } from '@cluesmith/codev-types';
 import type { TerminalLink } from '../components/terminalLink.js';
 import { BoxPromptsContext, type BoxPrompt } from './input/boxPrompts.js';
 import { TypingHistory, inputKey } from './input/history.js';
 import { InputBox, type ClearScope, type InputBoxHandle } from './input/InputBox.js';
-import { LineChannel, type LineChannelSnapshot, type LineImage, type PageLine } from './input/lineChannel.js';
+import { LineChannel, imageCount, type LineChannelSnapshot, type LineImage, type PageLine } from './input/lineChannel.js';
 import {
   CANNOT_TELL_WORD,
   NOT_TAKEN_AFTER_MS,
@@ -235,11 +235,13 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
   const noteSent = useCallback((key: number) => {
     const line = channel?.snapshot().lines.find(candidate => candidate.key === key);
     if (line === undefined) return;
+    // What Tower writes, and the record shows: the text, then its documents' paths (Issue #2460).
+    const written = withAttached(line.text, (line.images ?? []).filter(file => file.kind === 'document').map(file => file.path));
     sent.current.set(key, {
       key,
-      text: line.text,
-      pasted: lineIsPasted(line.text),
-      images: line.images?.length ?? 0,
+      text: written,
+      pasted: lineIsPasted(written),
+      images: imageCount(line.images),
       copies: line.images ?? NO_IMAGES,
       after: held.current.newest,
       sessionId: held.current.sessionId,

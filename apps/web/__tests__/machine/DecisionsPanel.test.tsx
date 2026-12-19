@@ -1375,3 +1375,29 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     expect(within(rowFor('alpha › main-1')).getByRole('button', { name: /check-first/ })).toBePressed();
   });
 });
+
+it('uses the workspace Done route for a follow-up in Tracking, even without a tracked request', async () => {
+  const at = new Date(NOW).toISOString();
+  const id = 'followup.00000001';
+  const followup = {
+    id, architect: 'review', title: 'Check the migration', owes: 'Give the owner a report',
+    openedAt: at, dueAt: null, latestNewsAt: at, endedAt: null,
+    posts: [{ kind: 'news' as const, markdown: 'It ran.', at }],
+  };
+  const requests = trackedOf('alpha', [], []);
+  fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true, id, requests }));
+  renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests, followups: [followup] })]));
+  const group = document.querySelector<HTMLDetailsElement>('.codev-machine-decisions__tracking')!;
+  expect(group.querySelector('summary')).toHaveTextContent('Tracking 1');
+  group.open = true;
+  const card = within(group).getByRole('article', { name: followup.title });
+  expect(card).toHaveTextContent('review follows up');
+  expect(card).toHaveTextContent('It ran.');
+  expect(document.querySelector('.codev-machine-decisions__count')).toHaveTextContent('· 1 waiting');
+  await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Done' })));
+  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+  expect(url).toContain('/api/decisions/requests/done');
+  expect(JSON.parse(init.body as string)).toEqual({ id });
+  expect(document.querySelector('.codev-machine-decisions__tracking')).toBeNull();
+  expect(document.querySelector('.codev-machine-decisions__count')).toHaveTextContent('· 1 waiting');
+});

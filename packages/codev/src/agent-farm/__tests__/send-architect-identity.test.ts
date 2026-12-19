@@ -261,7 +261,7 @@ describe('Spec 1313 — migration + self-heal source guards', () => {
     // Attention items at v34, Spec 2296 the Attention changes and notifications at v35, and Spec 2410
     // a Codex agent's remembered record at v36);
     // v16, v17 and v18 must all be registered under it.
-    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 36');
+    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 37');
     expect(dbSrc).toContain('Migration v16');
     expect(dbSrc).toContain('Migration v17');
     expect(dbSrc).toContain('Migration v18');

@@ -624,7 +624,7 @@ machine, for every workspace. It deletes nothing from this record, also when the
   comment that stood under its `**Your word:**` line, with the time and whether it came from the
   Attention page or from the file; when it left `## Open`; and its line in `## Ruled`, as written,
   with what the hub adds to it later. Its questions and answers are kept as well.
-- **Of a request**: its whole thread, ended or not.
+- **Of a request or follow-up**: its whole thread, ended or not.
 - **A word given in chat is kept only by the closing line.** Tower never sees the chat. Such an item
   is listed as "closed", not with a word, and the hub's line in `## Ruled` is all that says what the
   owner decided: write the word and the comment in it (step 4).
@@ -636,8 +636,43 @@ machine, for every workspace. It deletes nothing from this record, also when the
 `afx attention history` lists what is over, in every workspace, newest first, and
 `afx attention show <id>` prints a closed item as it was, with its rulings. Use them to cite an
 earlier ruling. `afx attention history --json` writes the whole record out. The Attention page
-shows the same record for its own workspace, in History (What the tab reads); reading it there
-records nothing.
+shows the workspace’s closed items and ended requests in History (What the tab reads); reading
+it there records nothing. Read ended follow-ups with the CLI commands above.
+
+### 3h. Follow-ups an architect opens
+
+A follow-up is a promise the architect owes, not a way to ask for the owner's word. If the owner
+needs to decide or act, open an item. From the architect's own terminal:
+
+```bash
+afx attention follow --title "Check the migration" --owes "Report the result to the owner" --due 2026-12-18T17:00:00Z
+afx attention answer <followup-id> --file <file>
+afx attention done <followup-id>
+```
+
+Open prints `followup.` and eight hexadecimal digits. The prefix is reserved: lint reports it on
+an item, and a request never uses it. Builders and the Machine Manager cannot open one.
+The title and obligation are required; `--due` takes a date and time with `Z` or an offset, and
+`--file` on open is optional first news. To change the promise or time, end it and open another.
+
+The owner sees it in the existing Tracking list, beside tracked requests: the architect's name
+and “follows up,” title, what is owed, due time if given (marked overdue after it passes), and
+latest news time when there is news. It has no kind or word line, and is never in the owner's
+open list, waiting count or responding count. The opener adds news with `answer`, without a
+question number. Each post is kept. The existing thread's reply box sends the owner's words to
+the opener through the inbox; any answer there is news, not another turn the owner owes.
+
+The opener or the owner's Done ends it. Owner Done sends the opener one line, `DONE <followup-id>`.
+Tower puts `DUE <followup-id>: <title>` in the opener's inbox once, even after a restart, if the
+follow-up has not ended before enqueue. If the workspace or registration is gone at due time,
+it waits until the workspace runs and that architect is registered again. A held notice is not
+recalled by Done. The Machine Manager is not told to follow or stop following it.
+
+`afx attention requests` and `afx attention tracked` include active follow-ups; `afx attention show`
+prints the thread even after Done, and `afx attention history` lists ended follow-ups. The machine
+Attention read, local or with `--tower`, has a separate `followups` list per workspace for active
+ones: id, architect, title, owes, dueAt, openedAt and latestNewsAt only. It never reads a
+follow-up's posts, and does not change what either machine read carries about requests.
 
 ## 4. The file
 

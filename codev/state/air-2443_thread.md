@@ -221,3 +221,7 @@ passed after the main integration.
 Architect relayed RULED main-428 at 12:05 UTC. The merge remains conditional on
 Porch naming the head, CLEAR on that exact head, and a passing Dashboard E2E
 run for its code.
+
+Integrated main at ca7417efd after #2467 and #2463. Resolved RequestCard and
+Thread conflicts by preserving the accessible single-drawn-title behavior for
+requests and main’s separate follow-up title, metadata, and thread.
