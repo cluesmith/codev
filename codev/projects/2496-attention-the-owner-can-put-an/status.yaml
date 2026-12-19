@@ -1,7 +1,7 @@
 id: '2496'
 title: attention-the-owner-can-put-an
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:56:06.653Z'
-updated_at: '2026-12-19T22:00:47.729Z'
+updated_at: '2026-12-19T22:07:13.887Z'
