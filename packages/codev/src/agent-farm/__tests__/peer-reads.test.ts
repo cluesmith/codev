@@ -798,6 +798,68 @@ describe("the asker's check of a page", () => {
   });
 });
 
+describe("Spec 2458: a builder's estimate crosses in steps of ten, or as null", () => {
+  type AgentsRead = Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
+  const builderIn = (read: AgentsRead, id: string) => read.agents.workspaces.find((w) => w.path === '/w/b')!.builders.find((b) => b.id === id)!;
+  const agentsWith = (...rows: ReturnType<typeof builderRow>[]) => {
+    const report = agentsReport();
+    report.workspaces[0].builders.push(...rows);
+    return projectAgents(report) as AgentsRead;
+  };
+  const sentObject = (read: AgentsRead) => JSON.parse(JSON.stringify(read.agents)) as { workspaces: Array<{ builders: Array<Record<string, unknown>> }> };
+
+  it('carries the figure beside the computed progress, and null when the builder has said none', () => {
+    const read = agentsWith(builderRow('builder-set', { estimate: 70, progress: 25 }), builderRow('builder-unset', { estimate: null }));
+    expect(builderIn(read, 'builder-set')).toMatchObject({ estimate: 70, progress: 25 });
+    expect(builderIn(read, 'builder-unset').estimate).toBeNull();
+    const sent = sentObject(read);
+    expect(validateReadPage('agents', sent)).toEqual({ ok: true, object: sent });
+  });
+
+  it('the answering Tower sends null for a figure that is not one of the eleven: 45 and 110 alike', () => {
+    const read = agentsWith(builderRow('builder-45', { estimate: 45 }), builderRow('builder-110', { estimate: 110 }), builderRow('builder-neg', { estimate: -10 }));
+    for (const id of ['builder-45', 'builder-110', 'builder-neg']) {
+      // The builder stays listed: the field is nullable, so only it is dropped.
+      expect(builderIn(read, id).estimate, id).toBeNull();
+    }
+    expect(read.unlisted).toBe(0);
+  });
+
+  it('the asking Tower refuses a page carrying 45 or 110, naming the field', () => {
+    const read = agentsWith(builderRow('builder-x', { estimate: 40 }));
+    const sent = sentObject(read);
+    const at = sent.workspaces[1].builders.findIndex((b) => b.id === 'builder-x');
+    expect(at).toBeGreaterThanOrEqual(0);
+    for (const misfit of [45, 110, 5, 40.5, '40']) {
+      const object = structuredClone(sent);
+      object.workspaces[1].builders[at].estimate = misfit;
+      expect(validateReadPage('agents', object), String(misfit)).toEqual({ ok: false, field: `agents.workspaces[1].builders[${at}].estimate` });
+    }
+    for (const fits of [0, 10, 100, null]) {
+      const object = structuredClone(sent);
+      object.workspaces[1].builders[at].estimate = fits;
+      expect(validateReadPage('agents', object).ok, String(fits)).toBe(true);
+    }
+  });
+
+  it("takes an older Tower's page with no estimate at all", () => {
+    const sent = sentObject(agentsWith());
+    for (const workspace of sent.workspaces) for (const builder of workspace.builders) delete builder.estimate;
+    expect(validateReadPage('agents', sent)).toEqual({ ok: true, object: sent });
+  });
+
+  it('the step belongs to the estimate alone: progress and counts still take 45', () => {
+    const read = agentsWith(builderRow('builder-p', { progress: 45, pr: { number: 45, merged: false, draft: null } }));
+    expect(builderIn(read, 'builder-p')).toMatchObject({ progress: 45, pr: { number: 45, merged: false } });
+    const sent = sentObject(read);
+    expect(validateReadPage('agents', sent)).toEqual({ ok: true, object: sent });
+    const builderRules = PEER_READ_RULES.agents.fields.workspaces.of.fields.builders.of.fields;
+    expect(builderRules.estimate).toMatchObject({ kind: 'integer', max: 100, step: 10, nullable: true, optional: true });
+    expect(builderRules.progress).not.toHaveProperty('step');
+    expect(builderRules.pr.fields.number).not.toHaveProperty('step');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Pages (section 6, "Pages")
 // ---------------------------------------------------------------------------

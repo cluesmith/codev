@@ -445,6 +445,8 @@ describe('Spec 1229 S9c: the verify task', () => {
       expect(task.description).toContain('commit and push it');
       expect(task.description).toContain(`Then run: porch done ${ID}`);
       expect(task.description).not.toMatch(/pr-merge|gh pr merge|Merge the PR/);
+      // Spec 2458: like every phase task, it ends with the estimate section, for this project.
+      expect(task.description.trimEnd()).toMatch(/## Your estimate\n\nRun `porch progress 77 <percent>`[^]*in your messages to the architect\.$/);
       if (asked) {
         expect(task.description).toContain('verify: asked — owner wants to see it');
         expect(task.description).toContain('porch done requests verify-approval');

@@ -182,6 +182,31 @@ describe('Spec 1951 — check worktree on real worktrees', { timeout: 30_000 }, 
     );
   });
 
+  it('Spec 2458: an estimate porch wrote after the merge is not work: still REMOVABLE, regenerable', async () => {
+    configure();
+    // A project as porch keeps one: its status.yaml tracked.
+    fx.commit(fx.main, { 'codev/projects/8-x/status.yaml': 'phase: x\n' }, 'porch record');
+    fx.git(fx.main, 'push', '-q', 'origin', 'main');
+    const b = addBuilder(fx, 'spir-8');
+    mergeBuilder(fx, b);
+    deleteRemoteBranch(fx, b.branch);
+    prIs(b, 8, 'MERGED');
+    // What `porch progress` writes: a folder that ignores itself, on the default keep list's path.
+    writeFiles(b.dir, {
+      'codev/projects/8-x/local/.gitignore': '*\n',
+      'codev/projects/8-x/local/estimate.json': '{"estimate":100,"setAt":"2026-12-18T16:20:00.000Z"}\n',
+    });
+
+    const { report, exitCode } = await runReport('spir-8', { inspected: b.dir });
+
+    expect(exitCode).toBe(0);
+    expect(report).toMatchObject({ verdict: 'clear', removable: 'removable' });
+    expect(byId(report, 'uncommitted')).toMatchObject({ status: 'ok', details: { files: [] } });
+    // `ls-files --directory` names a folder that ignores itself and, again, each file in it.
+    expect(byId(report, 'ignored')).toMatchObject({ status: 'ok', details: { keep: [], regenerable: 3 } });
+    expect(byId(report, 'ignored').summary).toContain('codev/projects/8-x/local/');
+  });
+
   it('Scenario 17: a modified thread file is NOT REMOVABLE; scaffold files are counted apart', async () => {
     configure();
     const b = addBuilder(fx, 'spir-8');

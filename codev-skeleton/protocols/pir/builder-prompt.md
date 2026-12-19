@@ -77,6 +77,7 @@ fresh relaunch with the same spawn prompt. On a fresh relaunch:
 
 The architect is not watching. `afx send architect "..."` at each of: gate reached, PR ready, PR
 merged, blocked.
+Before each, set your estimate: `porch progress {{project_id}} <percent>`.
 
 ---
 

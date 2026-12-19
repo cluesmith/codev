@@ -79,12 +79,12 @@ function builderRow(id: string, worktreeName: string) {
   };
 }
 
-/** The Gate column, by builder id (the sixth since Spec 2178 added Profile). */
+/** The Gate column, by builder id (the seventh since Spec 2178 added Profile and Spec 2458 Estimate). */
 function gateCells(): Record<string, string> {
   const rows = mockLoggerRow.mock.calls
     .map((c: any[]) => (c[0] as string[]).map((cell) => stripAnsi(String(cell))))
     .filter((cols) => cols[0] !== 'ID' && cols[0] !== '──');
-  return Object.fromEntries(rows.map((cols) => [cols[0], cols[5]]));
+  return Object.fromEntries(rows.map((cols) => [cols[0], cols[6]]));
 }
 
 async function runJson(): Promise<any> {

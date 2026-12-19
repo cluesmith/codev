@@ -320,37 +320,29 @@
   border-left: 3px solid var(--codev-wv-status-error, #ef4444);
 }
 
+/* Spec 2458: the builder's own estimate as plain text (`40%`), no bar; wide enough for `100%`. */
 .builder-col-progress {
-  width: 120px;
+  width: 48px;
   white-space: nowrap;
-}
-
-.progress-bar {
-  width: 80px;
-  height: 4px;
-  background: var(--codev-wv-bg-tertiary, #2a2a2a);
-  border-radius: 2px;
-  overflow: hidden;
-  display: inline-block;
-  vertical-align: middle;
-}
-
-.progress-fill {
-  height: 100%;
-  background: var(--codev-wv-status-active, #22c55e);
-  border-radius: 2px;
-  transition: width 0.3s ease;
-}
-
-.progress-fill--blocked {
-  background: var(--codev-wv-status-waiting, #eab308);
 }
 
 .progress-pct {
   font-size: var(--codev-wv-font-size-md, 13px);
   color: var(--codev-wv-fg-secondary, #a0a0a0);
-  margin-left: 6px;
   vertical-align: middle;
+}
+
+/* Read by a screen reader, not drawn: the estimate's "Builder's estimate" words. */
+.builder-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .builder-col-elapsed {

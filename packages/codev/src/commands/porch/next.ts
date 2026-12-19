@@ -34,7 +34,7 @@ import {
   advancePlanPhase,
   allPlanPhasesComplete,
 } from './plan.js';
-import { buildPhasePrompt } from './prompts.js';
+import { buildPhasePrompt, composePhasePrompt, withEstimateFragment } from './prompts.js';
 import { formatReviewerCount, allApprove } from './verdict.js';
 import { findReviewFiles, reviewFileName } from './review-round.js';
 import { gateNoticeCommand } from './notify.js';
@@ -965,8 +965,9 @@ async function handleOncePhase(
   phaseConfig: ProtocolPhase,
   resolver?: ArtifactResolver,
 ): Promise<PorchNextResponse> {
-  // Try to load a prompt file for this phase
-  const prompt = await buildPhasePrompt(workspaceRoot, state, protocol, resolver);
+  // Try to load a prompt file for this phase. Spec 2458: composed without the estimate section,
+  // which ends the whole task, after its checks and the porch done line.
+  const prompt = await composePhasePrompt(workspaceRoot, state, protocol, resolver);
 
   // If prompt is just a generic fallback, try to use phase steps from protocol
   let description = prompt;
@@ -976,7 +977,8 @@ async function handleOncePhase(
 
   // Verify phase (Spec 1229, contract 6): before the merge, on the PR's head. The builder always
   // shows the head running and writes it in its thread; the human is asked only on request. The
-  // merge task comes from the terminal branch once verify's outcome is written.
+  // merge task comes from the terminal branch once verify's outcome is written. Like every phase
+  // task, it ends with the estimate section (Spec 2458).
   if (state.phase === VERIFY_PHASE) {
     return {
       status: 'tasks',
@@ -985,7 +987,7 @@ async function handleOncePhase(
       tasks: [{
         subject: 'Verify: show the PR head running, before the merge',
         activeForm: 'Verifying the PR head before the merge',
-        description: verifyTaskDescription(state, protocol),
+        description: withEstimateFragment(verifyTaskDescription(state, protocol), workspaceRoot, state.id),
         sequential: true,
       }],
     };
@@ -1000,7 +1002,8 @@ async function handleOncePhase(
     tasks: [{
       subject: `${phaseConfig.name}: Complete phase work`,
       activeForm: `Working on ${phaseConfig.name.toLowerCase()}`,
-      description,
+      // Spec 2458: like every phase task, it ends with the estimate section.
+      description: withEstimateFragment(description, workspaceRoot, state.id),
       sequential: true,
     }],
   };

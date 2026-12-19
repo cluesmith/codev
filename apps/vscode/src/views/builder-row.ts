@@ -229,13 +229,24 @@ export function builderRowLabel(
 }
 
 /**
+ * Spec 2458: the builder's own estimate as the row shows it, `40%`; null when
+ * it has said none (and from an older Tower, which serves no field). Never the
+ * computed phase figure, and never `0%` for "not said".
+ */
+export function estimateText(b: OverviewBuilder): string | null {
+  return typeof b.estimate === 'number' ? `${b.estimate}%` : null;
+}
+
+/**
  * The builder row's tooltip, a plain string (never a `MarkdownString`, so a
  * needs-input summary carrying Markdown or a `command:` link renders
- * literally, SC19): the protocol line, then the state phrase when the row is
- * not active, then the profile it was started on (Spec 2178).
+ * literally, SC19): the protocol line (with the builder's estimate when it has
+ * said one, Spec 2458), then the state phrase when the row is not active, then
+ * the profile it was started on (Spec 2178).
  */
 export function builderRowTooltip(b: OverviewBuilder, state: BuilderState): string {
-  const base = `Protocol: ${b.protocol} | Mode: ${b.mode} | Progress: ${b.progress}%`;
+  const estimate = estimateText(b);
+  const base = `Protocol: ${b.protocol} | Mode: ${b.mode}${estimate === null ? '' : ` | Estimate: ${estimate}`}`;
   const text = stateText(b, state);
   if (text === '') { return withLaunchTooltip(b, base); }
   return withLaunchTooltip(b, `${base}\n${text.charAt(0).toUpperCase()}${text.slice(1)}`);

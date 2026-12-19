@@ -241,7 +241,8 @@ function builderLine(b: PeerAgentsBuilder): string {
   if (b.issueId !== null) parts.push(`issue ${b.issueId}`);
   const phase = builderPhase(b);
   if (phase !== null) parts.push(phase);
-  parts.push(`${b.progress}%`);
+  // Spec 2458: the builder's own estimate, when it has said one; the computed `progress` is not shown.
+  if (typeof b.estimate === 'number') parts.push(`${b.estimate}%`);
   if (b.blockedGate !== null) parts.push(`waiting at ${b.blockedGate}`);
   const state = stateOf(b.agentState);
   if (state !== null) parts.push(state);

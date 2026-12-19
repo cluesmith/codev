@@ -19,7 +19,7 @@ import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFi
 import { copyFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { comparablePath, isBuilderScaffold } from './builder-scaffold.js';
-import { isNeverKeep } from './keep-list.js';
+import { isNeverKeep, isPorchLocalState } from './keep-list.js';
 
 export { DEFAULT_KEEP_IGNORED, keepPatterns } from './keep-list.js';
 
@@ -63,7 +63,9 @@ export function listKeepCandidates(worktree: string, patterns: readonly string[]
   const ignored = patterns.length
     ? gitList(worktree, ['--ignored', '--exclude-standard', '--', ...patterns.map((p) => `:(glob)${p}`)])
     : [];
-  const all = [...new Set([...untracked, ...ignored])].flatMap((rel) => expand(worktree, rel));
+  // Porch's own uncommitted state (Spec 2458) is not a candidate at all, so it is neither kept nor
+  // counted among the dependency and build output in `excluded`.
+  const all = [...new Set([...untracked, ...ignored])].flatMap((rel) => expand(worktree, rel)).filter((rel) => !isPorchLocalState(rel));
   const files = all.filter((rel) => !isNeverKeep(rel)).sort();
   return { files, excluded: all.length - files.length };
 }

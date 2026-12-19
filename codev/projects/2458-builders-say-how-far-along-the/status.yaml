@@ -1,0 +1,60 @@
+id: '2458'
+title: builders-say-how-far-along-the
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: estimate_record
+    title: porch progress and the estimate record
+    status: complete
+  - id: estimate_readers
+    title: The estimate in afx status, the overview and the machine reads
+    status: complete
+  - id: estimate_on_pages
+    title: The estimate on the workspace page, the Tower page and the VS Code sidebar
+    status: complete
+  - id: estimate_in_header
+    title: The estimate in the builder-to-architect message header
+    status: complete
+  - id: estimate_instructions
+    title: 'Builders told to set it: prompts, role, skill and docs'
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-18T20:32:19.853Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2468
+    approved_at: '2026-12-19T12:06:51.999Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-18T15:55:23.461Z'
+updated_at: '2026-12-19T12:11:32.441Z'
+context_refreshes:
+  - boundary: plan-phase:estimate_readers
+    offered_at: '2026-12-18T16:46:00.944Z'
+    acknowledged_at: '2026-12-18T16:46:45.144Z'
+  - boundary: plan-phase:estimate_on_pages
+    offered_at: '2026-12-18T17:07:33.025Z'
+    acknowledged_at: '2026-12-18T17:08:20.853Z'
+  - boundary: plan-phase:estimate_in_header
+    offered_at: '2026-12-18T17:41:53.133Z'
+    acknowledged_at: '2026-12-18T17:42:53.163Z'
+  - boundary: plan-phase:estimate_instructions
+    offered_at: '2026-12-18T18:06:30.975Z'
+    acknowledged_at: '2026-12-18T18:07:41.887Z'
+  - boundary: enter:review
+    offered_at: '2026-12-18T18:36:28.845Z'
+    acknowledged_at: '2026-12-18T18:37:35.707Z'
+pr_history:
+  - phase: review
+    pr_number: 2468
+    branch: builder/aspir-2458
+    created_at: '2026-12-18T18:42:13.338Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

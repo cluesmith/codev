@@ -146,6 +146,8 @@ export interface MachineBuilderNode {
   issueTitle: string | null;
   /** The protocol phase with plan progress where porch has it: "implement 2 of 3". */
   phase: string;
+  /** Spec 2458: the builder's own estimate (0, 10, … 100); null when it has said none, or its Tower is older. */
+  estimate: number | null;
   gate: MachineGateChip | null;
   pr: MachinePrChip | null;
   worktreePath: string;
@@ -305,6 +307,7 @@ function builderNode(path: string, b: MachineBuilderRow, reading: MachineActivit
     issueId: b.issueId,
     issueTitle: b.issueTitle,
     phase: builderPhaseText(b),
+    estimate: b.estimate ?? null,
     gate: gateChip(b, now),
     pr: prChip(b),
     worktreePath: b.worktreePath,

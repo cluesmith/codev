@@ -63,6 +63,34 @@ describe("Tower's frames", () => {
     expect(senderName('REMOTE, your Tower · afx://mbp/codev:architect:main')).toBe('afx://mbp/codev:architect:main');
   });
 
+  // Spec 2458: a builder's frame to its architect may carry the builder's estimate after MESSAGE.
+  // The sender is named the same with or without it; the header keeps it verbatim.
+  it("names a builder the same whether or not its header carries its estimate", () => {
+    for (const figure of ['0', '40', '100']) {
+      expect(senderName(`BUILDER builder-x MESSAGE · ${figure}%`)).toBe('builder-x');
+    }
+    expect(senderName('BUILDER builder-x MESSAGE')).toBe('builder-x');
+  });
+
+  it("reads a builder's frame that carries its estimate: sender, recipient, time and body", () => {
+    const frame = '### [BUILDER builder-aspir-2458 MESSAGE · 40% → architect | 2026-12-18T15:55:45.052Z] ###\nPhase 4 is done.\n###############################';
+    expect(onlyMessage(frame)).toEqual({
+      source: 'afx',
+      from: 'builder-aspir-2458',
+      header: 'BUILDER builder-aspir-2458 MESSAGE · 40%',
+      to: 'architect',
+      time: '2026-12-18T15:55:45.052Z',
+      body: 'Phase 4 is done.',
+      reply: null,
+    });
+  });
+
+  it("takes a figure off only after MESSAGE or INSTRUCTION, never from a label of its own", () => {
+    expect(senderName('REMOTE, your Tower · afx://mbp/codev:architect:main')).toBe('afx://mbp/codev:architect:main');
+    expect(senderName('BUILDER builder-x · 40%')).toBe('builder-x · 40%');
+    expect(senderName('USER via VS Code · 40%')).toBe('you, via VS Code · 40%');
+  });
+
   it('reads a frame with no verb, and every footer form', () => {
     const viaUi = '### [USER via VS Code → architect | 2026-12-09T10:00:00.000Z] ###\nApprove the gate.\n###############################';
     expect(onlyMessage(viaUi)).toMatchObject({ from: 'you, via VS Code', body: 'Approve the gate.', reply: null });

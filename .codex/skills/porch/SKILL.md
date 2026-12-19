@@ -15,6 +15,7 @@ porch done [id]                Signal the current phase is complete (runs its ch
 porch done [id] --pr N --branch NAME   Record a PR (no phase advancement)
 porch done [id] --merged N     Writes nothing: a PR's merged state is read from the forge
 porch status [id]              Show current project state and phase
+porch progress [id] <percent>  Record your own estimate of how far along the project is: 0, 10, … 100
 porch check [id]               Run checks for the current phase
 porch gate [id]                Request human approval at a gate
 porch pending [--all]          List gates awaiting approval
@@ -45,6 +46,10 @@ porch -C .builders/spir-42-feature status
 ## The strict-mode loop
 
 Run `porch next`, do the tasks it returns, run `porch done` when the phase work is complete, then `porch next` again. After `porch done` on a reviewed phase, `porch next` hands you the `consult` commands to run (three reviewers by default; `.codev/config.json` `porch.consultation` can change the lanes). Run exactly those, each as a background task. Porch commits only `status.yaml` — commit your own work.
+
+## Your estimate
+
+A builder says how far along its project is with `porch progress [id] <percent>`: when it starts each phase and before each message to its architect. The figure is its own judgment of the whole project, in steps of ten (0, 10, … 100), and may go down; anything else is refused. Porch writes it, with when it was set, to `codev/projects/<id>-<name>/local/estimate.json`, which git ignores, so it commits nothing and never moves a PR's head. Nothing blocks on it. It shows in `afx status`, on the workspace and Tower pages, in the VS Code sidebar, in `afx machine agents`, and in the header of the builder's messages to its architect; a builder that has said nothing shows nothing. Every phase task porch hands out carries this instruction.
 
 ## The merge comes last
 

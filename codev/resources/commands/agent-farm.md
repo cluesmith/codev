@@ -970,6 +970,9 @@ row shows its own, and what the builder is doing now:
   (with the reason under the row) when its record cannot be read
 - **Phase** - the porch phase, read from the builder's own worktree
   `status.yaml` (`—` when the worktree has no porch project)
+- **Estimate** - the builder's own estimate of how far along its project is,
+  `40%`, as it last set it with `porch progress` (Spec 2458); empty when it has
+  said none
 - **Gate** - the human gate it is waiting at, and for how long. A gate is
   judged by its PR's state (Spec 1229): when the forge says that PR merged or
   closed, the column reads `PR #N merged` / `PR #N closed` instead; when the PR
@@ -1000,11 +1003,11 @@ Agent Farm Status
     main (pid=12345 terminal=sess-abc-123)  default · claude
 
   Builders:
-    ID                    Owner           Type      Profile             Phase         Gate                  Last active
-    ──                    ─────           ────      ───────             ─────         ────                  ───────────
-    builder-spir-42       main            protocol  default · claude    specify       spec-approval (2h)    5m ago
-    builder-air-43        main            protocol  codex · codex       complete      —                     stopped
-    builder-bugfix-44     main            bugfix    default · claude    implement     —                     just now
+    ID                    Owner           Type      Profile             Phase         Estimate   Gate                  Last active
+    ──                    ─────           ────      ───────             ─────         ────────   ────                  ───────────
+    builder-spir-42       main            protocol  default · claude    specify       20%        spec-approval (2h)    5m ago
+    builder-air-43        main            protocol  codex · codex       complete      100%       —                     stopped
+    builder-bugfix-44     main            bugfix    default · claude    implement                —                     just now
 
   Held messages: none
   Remote messaging: off · peers not listed yet · 0 held for release · 0 waiting for a peer
@@ -1029,8 +1032,10 @@ stripped): check them before pasting `--activity` output into a public issue.
 ```
 
 In `--json`, each builder keeps its existing fields (`status` and `phase` are
-the values recorded at spawn) and adds `porchPhase`, `gate` (`{name, since}`
-or null), `gatePrNote` (the PR-state words above, or null), `lastActivityAt`,
+the values recorded at spawn) and adds `porchPhase`, `estimate` (the
+builder's figure, 0 to 100, or null when it has said none) and `estimateSetAt`
+(when it set it, or null), `gate` (`{name, since}` or null), `gatePrNote` (the
+PR-state words above, or null), `lastActivityAt`,
 `terminalLive`, and `activity` (null without `--activity`). Any field that
 could not be read is `null`. Each architect and builder also carries `profile`
 and `harness` (both `null` when unrecorded), and `launchUnreadable`: why its
@@ -1178,7 +1183,7 @@ filled one by one from Tower's own records:
 | Command | What it reads | Capability on the other Tower |
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
-| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words`. Then, under "Stuck" (shown only when an agent is: a Tower older than this sends none, so no section does not mean nothing is stuck there), the agents Tower lists as stuck, with the cause (one of `screen`, `asks`, `no-input-box`, `messages-held`, worded by the reader) and since when; `--json` carries each as `stuck: { cause, since }`, absent while the agent is not stuck and from a Tower older than this | `read` |
+| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, the builder's own estimate when it has said one, the gate it waits at and since when, its spawner, its PR number). `--json` carries the figure as `estimate`, null when unset; the computed `progress` stays there for older Towers and is not printed. The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words`. Then, under "Stuck" (shown only when an agent is: a Tower older than this sends none, so no section does not mean nothing is stuck there), the agents Tower lists as stuck, with the cause (one of `screen`, `asks`, `no-input-box`, `messages-held`, worded by the reader) and since when; `--json` carries each as `stuck: { cause, since }`, absent while the agent is not stuck and from a Tower older than this | `read` |
 | `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting), when it was asked, its kind, the recommended word (on a decision or operational item; else null) and its Impact line as plain text (null without one). The recommended word and the Impact line are printed under each item, and `--json` carries `kind`, `recommended` and `impact`; from a Tower older than these, they are absent and nothing is shown for them. Each item also says when Tower first saw it waiting, from its own record, never the item's stamp (`firstSeenAt`; null where it has none). Under each workspace come your recent answers on the Attention page that carry your own words, a word with a note or a note alone, newest first, at most 3 and none older than 7 days (`ownWords`: `id`, `question`, `word` or null, `words`, `answeredAt`); a word alone is not one, nor a question you asked an agent or an agent's answer. Nothing else of an item's body: no Context, links, questions or answers. Both local and peer reads carry active architect follow-ups separately from the waiting count (`workspaces[].followups[]`: `id`, `architect`, `title`, `owes`, `dueAt`, `openedAt`, `latestNewsAt`), never their posts. An older Tower can omit the list. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, each one's code, and each Decisions file's problems, one line each, such as items written outside `## Open` that are not shown (the read between Towers carries no file problems) | `read-decisions` |
 | `afx machine quota` | Each harness's quota shares, as Tower's quota readers last found them: per harness its reader's state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`, `unreadable`, `off`) and `nextTryAt`; per account Tower holds a reading for, current first, its `accountKey`, `current`, `asOf`, and its groups and windows (`label`, `usedPercent`, `resetsAt`). The `accountKey` is 16 hex digits, the start of a SHA-256 of the provider's own account id (Claude's `accountUuid`, Codex's account id): the same on every machine signed in to that account, and naming none; null for Gemini, whose answer names no account. Never an account's address or plan, and never a reader's reason. Machine-wide (no `--workspace`) and always one answer. Asking lets a reading that is due start, within each reader's own spacing and back-off; it never waits on a provider, so asking often gives the same `asOf` back | `read` |
 

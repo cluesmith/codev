@@ -1,4 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { render, screen, cleanup } from '@testing-library/react';
 import { BuilderCard } from '../components/BuilderCard.js';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
@@ -249,7 +252,6 @@ describe('BuilderCard — Spec 1229 PR state beside the gate (S1 display, S2)', 
     expect(stateCell().getAttribute('title')).toBe('PR #1 merged');
     expect(stateCell().className).toBe('builder-state-active');
     expect(document.querySelector('.builder-row--blocked')).toBeNull();
-    expect(document.querySelector('.progress-fill--blocked')).toBeNull();
   });
 
   it('shows "PR #N closed" for a gate a close ended', () => {
@@ -261,7 +263,6 @@ describe('BuilderCard — Spec 1229 PR state beside the gate (S1 display, S2)', 
     renderBuilder({ builder: makeBuilder({ ...served('idle'), gatePrNote: 'PR #1 merged', prGatePr: 1 }) });
     expect(stateCell().textContent).toBe('PR #1 merged');
     expect(document.querySelector('.builder-row--waiting')).toBeNull();
-    expect(document.querySelector('.progress-fill--waiting')).toBeNull();
   });
 
   it('shows the merged note in place of the PTY-silence wait when Tower serves no state', () => {
@@ -386,5 +387,64 @@ describe('BuilderCard — the profile it was started on (Spec 2178 R7)', () => {
     renderBuilder({ builder: makeBuilder() });
     expect(document.querySelector('.builder-profile')).toBeNull();
     expect(document.querySelector('.builder-col-id')?.textContent).toBe('#823');
+  });
+});
+
+describe('BuilderCard — the builder\'s own estimate (Spec 2458)', () => {
+  function progressCell(): HTMLElement {
+    return document.querySelector('.builder-col-progress') as HTMLElement;
+  }
+
+  it('shows the estimate as plain text, read as the builder\'s estimate', () => {
+    renderBuilder({ builder: makeBuilder({ estimate: 40 }) });
+    expect(document.querySelector('.progress-pct')?.textContent).toBe("Builder's estimate 40%");
+    expect(document.querySelector('.builder-visually-hidden')?.textContent).toBe("Builder's estimate ");
+    expect(screen.getByRole('cell', { name: "Builder's estimate 40%" })).toBe(progressCell());
+  });
+
+  it('draws no bar', () => {
+    renderBuilder({ builder: makeBuilder({ estimate: 40 }) });
+    expect(document.querySelector('.progress-bar')).toBeNull();
+    expect(document.querySelector('.progress-fill')).toBeNull();
+    expect(progressCell().querySelector('[style]')).toBeNull();
+  });
+
+  it('shows 100% at 100', () => {
+    renderBuilder({ builder: makeBuilder({ estimate: 100 }) });
+    expect(progressCell().textContent).toBe("Builder's estimate 100%");
+  });
+
+  it('shows 0% when the builder said 0', () => {
+    renderBuilder({ builder: makeBuilder({ estimate: 0 }) });
+    expect(progressCell().textContent).toBe("Builder's estimate 0%");
+  });
+
+  it('leaves the cell empty when the builder has said none, whatever the computed figure', () => {
+    renderBuilder({ builder: makeBuilder({ estimate: null, progress: 50 }) });
+    expect(progressCell().textContent).toBe('');
+    expect(progressCell().children.length).toBe(0);
+  });
+
+  it('leaves the cell empty for a soft builder', () => {
+    renderBuilder({ builder: makeBuilder({ mode: 'soft', estimate: null, progress: 0 }) });
+    expect(progressCell().textContent).toBe('');
+  });
+
+  it('leaves the cell empty for an older Tower\'s row, which has no estimate field', () => {
+    const builder = makeBuilder({ progress: 75 });
+    delete (builder as Partial<OverviewBuilder>).estimate;
+    renderBuilder({ builder });
+    expect(progressCell().textContent).toBe('');
+  });
+
+  it('shows the estimate the same way on a blocked row', () => {
+    renderBuilder({ builder: makeBuilder({ estimate: 60, blocked: 'pr', blockedGate: 'pr' }) });
+    expect(progressCell().textContent).toBe("Builder's estimate 60%");
+    expect(progressCell().querySelector('[class*="blocked"]')).toBeNull();
+  });
+
+  it('no longer reads the computed progress (a pin on the source)', () => {
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'components', 'BuilderCard.tsx'), 'utf8');
+    expect(source).not.toMatch(/\.progress\b/);
   });
 });

@@ -2085,12 +2085,7 @@ function textContrasts({ rootSelector, probes }) {
       return { kind, what: `${kind} "${el.textContent.trim().slice(0, 24)}"`, contrast: textContrast(el) };
     })
     .sort((a, b) => a.contrast - b.contrast);
-  // A progress bar's track against its row, and its fill against the track (null when no bar).
-  const bar = root.querySelector('.progress-bar');
-  const fill = bar?.querySelector('.progress-fill');
-  const track = bar ? { onRow: ratio(backdrop(bar), backdrop(bar.parentElement)), fill: fill ? ratio(backdrop(fill), backdrop(bar)) : null } : null;
   return {
-    track,
     marker: window.__codevMarker ?? null,
     body: getComputedStyle(document.body).backgroundColor,
     text: getComputedStyle(document.body).color,
@@ -2172,21 +2167,31 @@ SCRIPTS.work = async (R, context, page) => {
     return { detail: `builders ${ids.join(', ')}; headings ${headings.join(' / ')}; buttons ${buttons.join(', ')}; one tab after a second Open Work`, shots: [await R.shot(page, 'panel')] };
   });
 
-  await R.check("scenario 17: a builder's progress bar is drawn at its width under the panel's CSP", async () => {
-    const bars = await frame.locator('.builder-row').evaluateAll((trs) => trs.map((tr) => {
-      const fill = tr.querySelector('.progress-fill');
-      const bar = tr.querySelector('.progress-bar');
+  // Spec 2458: the builder's own estimate as plain text, read as the builder's estimate; no bar.
+  await R.check("scenario 17: a builder's estimate shows as plain text, with no bar, and nothing when unset", async () => {
+    const rows = await frame.locator('.builder-row').evaluateAll((trs) => trs.map((tr) => {
+      const cell = tr.querySelector('.builder-col-progress');
+      const hidden = cell?.querySelector('.builder-visually-hidden');
       return {
-        id: tr.querySelector('.builder-col-id')?.textContent?.trim().slice(0, 5),
-        pct: tr.querySelector('.progress-pct')?.textContent?.trim(),
-        inline: fill?.style.width,
-        fill: fill ? Math.round(fill.getBoundingClientRect().width) : null,
-        bar: bar ? Math.round(bar.getBoundingClientRect().width) : null,
+        id: tr.querySelector('.builder-col-id')?.textContent?.trim().slice(0, 4),
+        spoken: cell?.textContent ?? null,
+        drawn: cell ? cell.textContent.replace(hidden?.textContent ?? '', '') : null,
+        hiddenWidth: hidden ? Math.round(hidden.getBoundingClientRect().width) : null,
+        bar: tr.querySelector('.progress-bar, .progress-fill') !== null,
       };
     }));
-    const problems = bars.filter((b) => b.inline !== b.pct || Math.abs(b.fill - (b.bar * parseFloat(b.pct)) / 100) > 1);
-    if (!bars.length || problems.length) throw new Error(`bars ${JSON.stringify(bars)}`);
-    return bars.map((b) => `${b.id} ${b.pct}: ${b.fill}px of ${b.bar}px`).join('; ');
+    const expected = { '#101': '40%', '#102': '', '#103': '100%' };
+    const problems = [];
+    for (const [id, drawn] of Object.entries(expected)) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) { problems.push(`no row ${id}`); continue; }
+      if (row.drawn !== drawn) problems.push(`${id} draws ${JSON.stringify(row.drawn)}, not ${JSON.stringify(drawn)}`);
+      if (row.spoken !== (drawn ? `Builder's estimate ${drawn}` : '')) problems.push(`${id} reads ${JSON.stringify(row.spoken)}`);
+      if (drawn && !(row.hiddenWidth <= 1)) problems.push(`${id}'s "Builder's estimate" words are drawn (${row.hiddenWidth}px)`);
+    }
+    if (rows.some((r) => r.bar)) problems.push('a progress bar is drawn');
+    if (problems.length) throw new Error(`${problems.join('; ')} — ${JSON.stringify(rows)}`);
+    return rows.map((r) => `${r.id} ${JSON.stringify(r.drawn)} (read "${r.spoken}")`).join('; ');
   });
 
   await R.check("scenario 17: Open opens the builder's terminal", async () => {
@@ -2267,14 +2272,12 @@ SCRIPTS.work = async (R, context, page) => {
       // No text in the panel below 3:1, the floor for anything a reader is meant to see.
       const faint = [...s.lowest, ...s.probed.map((p) => ({ what: p.label, contrast: p.contrast }))].filter((t) => !(t.contrast >= 3));
       if (faint.length) problems.push(`${theme}: faint text ${JSON.stringify(faint)}`);
-      // The track must show on its row (Light Modern once drew it in the row's own colour).
-      if (!s.track || !(s.track.onRow >= 1.2)) problems.push(`${theme}: progress track ${JSON.stringify(s.track)}`);
     }
     const looks = new Set(Object.values(seen).map((s) => `${s.body}|${s.text}`));
     if (looks.size !== themes.length) problems.push(`only ${looks.size} distinct looks across ${themes.length} themes`);
     if (problems.length) throw new Error(`${problems.join('; ')} — ${JSON.stringify(seen)}`);
     return {
-      detail: Object.entries(seen).map(([t, s]) => `${t}: body ${s.body}, text ${s.text}; lowest of ${s.scanned} texts ${s.lowest.map((x) => `${x.contrast} ${x.what}`).join(', ')}; probes ${s.probed.map((p) => `${p.label} ${p.contrast}`).join(', ')}; progress track on its row ${s.track.onRow}, fill on track ${s.track.fill}; under 4.5: ${s.under45.join(', ') || 'none'}`).join('; '),
+      detail: Object.entries(seen).map(([t, s]) => `${t}: body ${s.body}, text ${s.text}; lowest of ${s.scanned} texts ${s.lowest.map((x) => `${x.contrast} ${x.what}`).join(', ')}; probes ${s.probed.map((p) => `${p.label} ${p.contrast}`).join(', ')}; under 4.5: ${s.under45.join(', ') || 'none'}`).join('; '),
       shots,
     };
   });

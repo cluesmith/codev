@@ -33,7 +33,7 @@ const ALLOWED: Record<string, ImportRule> = {
     reason: 'reads configuration files; never writes or spawns',
   },
   '../../agent-farm/lib/keep-list.js': {
-    names: ['keepPatterns', 'isNeverKeep'],
+    names: ['keepPatterns', 'isNeverKeep', 'isPorchLocalState'],
     reason: "#1950's keep list as pure definitions, shared with afx cleanup (audited below)",
   },
   '../../lib/pr-state.js': {
