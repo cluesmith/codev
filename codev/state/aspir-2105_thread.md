@@ -261,3 +261,8 @@ show a stale stuck-notice expectation and a batched notice matching the wrong
 request code. The architect identified these as main's #2473, fixed separately
 by PR #2474. No notification test edits are included here. No gate was approved
 and no PR was merged.
+
+Integration review caught one stale sender-test reference to the removed
+Manager-only helper. Updated it to call the shared machine-scope filter
+(`heldOutboxForWorkspace(db, null)`). Sender suite: 39 passed; five other
+affected suites: 784 passed.

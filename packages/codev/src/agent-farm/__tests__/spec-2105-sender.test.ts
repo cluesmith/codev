@@ -34,7 +34,7 @@ import {
   type PeerSendRequest,
 } from '../peer/sender.js';
 import * as store from '../peer/store.js';
-import { countWaitingForPeer, heldOutboxForMachineManager, heldOutboxForWorkspace } from '../peer/surfaces.js';
+import { countWaitingForPeer, heldOutboxForWorkspace } from '../peer/surfaces.js';
 import { setSwitch } from '../peer/switch.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
 
@@ -396,7 +396,7 @@ describe("the Machine Manager's mail waiting here for a peer is no workspace's",
   });
 
   it('is listed apart, oldest first, and left out of every workspace\'s list and count', () => {
-    expect(heldOutboxForMachineManager(f.db).map((r) => r.messageId)).toEqual(['a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000004']);
+    expect(heldOutboxForWorkspace(f.db, null).map((r) => r.messageId)).toEqual(['a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000004']);
     expect(heldOutboxForWorkspace(f.db, UNKNOWN).map((r) => r.messageId)).toEqual(['a0000000-0000-4000-8000-000000000002']);
     expect(heldOutboxForWorkspace(f.db, WS).map((r) => r.messageId)).toEqual(['a0000000-0000-4000-8000-000000000003']);
     expect(countWaitingForPeer(f.db, UNKNOWN)).toBe(1);
