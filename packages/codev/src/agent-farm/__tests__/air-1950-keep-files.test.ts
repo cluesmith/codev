@@ -9,11 +9,20 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { copyFile } from 'node:fs/promises';
 import {
   DEFAULT_KEEP_IGNORED, keepFiles, keepPatterns, keptDirFor, listKeepCandidates,
 } from '../lib/keep-files.js';
+
+import { isPorchLocalState } from '../lib/keep-list.js';
+import { PROJECTS_DIR } from '../../commands/porch/state.js';
+import { estimatePath } from '../../lib/builder-estimate.js';
+
+it('excludes the path used by the Porch estimate writer from the keep list', () => {
+  const relativePath = estimatePath(join(PROJECTS_DIR, '2458-builder-estimate'));
+  expect(isPorchLocalState(relativePath.split(sep).join('/'))).toBe(true);
+});
 
 function write(root: string, rel: string, content = rel): void {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
