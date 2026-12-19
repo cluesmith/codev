@@ -47,7 +47,7 @@ describe('Issue #2443: the Attention palette is opt-in', () => {
   it('sets nothing on the surface by default but the focus ring, in the page\'s own focus colour', () => {
     const always = rules(ATTENTION_CSS).filter((rule) => selectors(rule.selector).some((part) => !part.includes(OPT_IN)));
     expect(always).toEqual([
-      { selector: '.codev-attention :focus-visible', body: 'outline: 2px solid var(--codev-wv-focus, #3b82f6);\n  outline-offset: 2px;' },
+      { selector: '.codev-attention :focus-visible:not(.xterm-helper-textarea)', body: 'outline: 2px solid var(--codev-wv-focus, #3b82f6);\n  outline-offset: 2px;' },
     ]);
   });
 

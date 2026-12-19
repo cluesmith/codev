@@ -802,9 +802,9 @@ for (const viewport of [PHONE, WIDE]) {
 
           // Rule 5: opening brings the card's top into view, Close visible, the session under it.
           const session = sessionOn(attention, agent);
-          const open = openButton(attention, agent.title);
-          if (viewport.touch) await open.click();
-          else await open.press('Enter');
+          const openControl = openButton(attention, agent.title);
+          if (viewport.touch) await openControl.click();
+          else await openControl.press('Enter');
           await expect(session.region).toBeVisible();
           await expect(session.close).toBeVisible();
           await expect.poll(session.screen).toContain('This session belongs to another account');

@@ -201,3 +201,10 @@ Shared-view suite: 714 passed before the additional workspace-name test;
 the updated DecisionsView file passed all 48. Awaiting #2474 on main
 before integrating and dispatching Dashboard E2E on the new PR head.
 No approval was recorded and no PR merge attempted.
+
+Merged main at 8af7d0dd5 (includes #2474). Integrated build passed, as did
+the 390px held-draft browser check. The first pushed head's Unit Tests
+failure was not flaky: attentionPalette.test.ts asserted the exact
+unqualified selector; updated the assertion to require the xterm
+exception. Also fixed a duplicate binding in the Playwright scenario's
+keyboard-open path.
