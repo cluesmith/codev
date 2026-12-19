@@ -863,6 +863,11 @@ a.attention-row {
   font-size: var(--codev-wv-font-size-sm, 12px);
 }
 
+.decisions-followup-details > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .decisions-item-id {
   font-family: var(--codev-wv-font-mono, monospace);
   color: var(--codev-wv-accent, #3b82f6);

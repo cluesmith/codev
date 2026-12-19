@@ -106,9 +106,12 @@ import {
   handleRequestsGet,
   handleRequestsPost,
   handleRequestsTrack,
+  handleFollowupOpen,
+  handleFollowupDone,
   type DecisionsRouteKind,
 } from './decisions/routes.js';
 import type { ThreadPorts } from './decisions/thread.js';
+import { activeFollowupSummaries } from '../db/attention-followups.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -362,6 +365,11 @@ export function towerPeerReadSources(shellperSocketDir: () => string | null, log
     // Issue #2452: the readers the usage read asks, asked the same way: a reading starts only when due.
     quota: async () => ({ generatedAt: new Date().toISOString(), quota: askTowerQuota(log) }),
     attentionLog: (workspacePaths, since) => towerPeerAttention(workspacePaths, since),
+    followups: (workspacePaths) => {
+      const db = getGlobalDb();
+      return db.transaction(() => new Map(workspacePaths.map((path) =>
+        [path, activeFollowupSummaries(db, normalizeWorkspacePath(path))] as const)))();
+    },
     workspaceNamed: (name) => resolveRemoteWorkspace(name),
   };
 }
@@ -4596,6 +4604,8 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'POST decisions/requests': 'request',
   'POST decisions/requests/done': 'done',
   'POST decisions/requests/track': 'track',
+  'POST decisions/followups': 'follow',
+  'POST decisions/followups/done': 'follow-done',
 };
 
 async function handleWorkspaceRoutes(
@@ -4860,6 +4870,12 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'POST' && apiPath === 'decisions/requests/track') {
       return handleRequestsTrack(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/followups') {
+      return handleFollowupOpen(req, res, ctx.log, towerThreadReader(workspacePath));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/followups/done') {
+      return handleFollowupDone(req, res, ctx.log, towerThreadReader(workspacePath));
     }
 
     // GET /api/annotate/:tabId/* — Serve rich annotator template and sub-APIs

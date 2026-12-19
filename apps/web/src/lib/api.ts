@@ -15,6 +15,7 @@ export type {
   TeamApiMessage,
   TeamApiResponse,
 } from '@cluesmith/codev-types';
+import { isDecisionFollowupList } from '../machine/reportShapes.js';
 
 export interface FileEntry {
   name: string;
@@ -239,7 +240,8 @@ async function requestDecisions(endpoint: DecisionsEndpoint, path: string, init:
   if (reply.kind === 'error') return reply;
   const { body } = reply;
   if (isRecord(body) && body.ok === true && isRecord(body.document)
-    && typeof body.document.version === 'string' && Array.isArray(body.document.items)) {
+    && typeof body.document.version === 'string' && Array.isArray(body.document.items)
+    && (!isRecord(body.document.requests) || body.document.requests.followups === undefined || isDecisionFollowupList(body.document.requests.followups))) {
     return { kind: 'document', document: body.document as unknown as DecisionsDocument };
   }
   return refusalOrError(reply);
@@ -249,6 +251,7 @@ async function requestDecisions(endpoint: DecisionsEndpoint, path: string, init:
 function isDecisionRequests(value: unknown): value is DecisionRequests {
   return isRecord(value) && Array.isArray(value.open) && typeof value.workspaceName === 'string'
     && (value.tracked === undefined || Array.isArray(value.tracked))
+    && (value.followups === undefined || isDecisionFollowupList(value.followups))
     && (value.to === null || typeof value.to === 'string');
 }
 

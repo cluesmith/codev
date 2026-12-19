@@ -21,6 +21,7 @@ const HELD_REASON_TEXT: Record<HeldReason, (id: string, what: HeldWhat) => React
   'no-recipient': id => <>No architect can be asked about {id} any more, so this question was not sent.</>,
   // Spec 2269: a reply's only, whether the request was ended here or elsewhere.
   'request-ended': () => <>This request was ended, so your reply was not sent.</>,
+  'followup-ended': () => <>This follow-up was ended, so your reply was not sent.</>,
 };
 
 function heldWhat(kind: HeldDraft['kind']): HeldWhat {

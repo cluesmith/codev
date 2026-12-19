@@ -125,11 +125,31 @@ export interface WorkspaceRowAttentionRequestDone {
   at: number;
 }
 
+export interface WorkspaceRowAttentionFollowupPost {
+  kind: 'news' | 'reply';
+  text: string;
+  at: number;
+}
+
+/** A follow-up and its posts. The once-only due mark travels; the inbox entry and press ids do not. */
+export interface WorkspaceRowAttentionFollowup {
+  item_id: string;
+  architect: string;
+  title: string;
+  owes: string;
+  opened_at: number;
+  due_at: number | null;
+  ended_at: number | null;
+  due_noticed_at: number | null;
+  posts: WorkspaceRowAttentionFollowupPost[];
+}
+
 /** The workspace's Attention history (Spec 2303). */
 export interface WorkspaceRowsAttention {
   items: WorkspaceRowAttentionItem[];
   thread: WorkspaceRowAttentionThread[];
   requestsDone: WorkspaceRowAttentionRequestDone[];
+  followups?: WorkspaceRowAttentionFollowup[];
 }
 
 /** The content of an archive's `rows.json`. */
@@ -245,7 +265,7 @@ export interface ImportWritten {
   /** Held first messages queued, one per imported architect (spec C3). */
   firstMessages: number;
   /** Spec 2303: the Attention history, when the archive carried one. */
-  attention?: { items: number; requests: number };
+  attention?: { items: number; requests: number; followups?: number };
 }
 
 /** Which Tower answered a dry run, so import can name the Tower it is about to write to. */

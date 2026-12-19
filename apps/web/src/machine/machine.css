@@ -747,6 +747,10 @@
   padding-top: var(--machine-line-offset);
 }
 
+.codev-machine .codev-machine-decision__main > .decisions-followup-details {
+  flex: 1 1 100%;
+}
+
 /* The recommendation and the age go together, at the row's right, onto a line of their own when
    the question needs the room. */
 .codev-machine .codev-machine-decision__meta {
