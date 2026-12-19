@@ -113,11 +113,17 @@ function entryChanges(before: AttentionState | null, entry: AttentionEntry): Att
     // A question or an answer added to the file is told as that.
     || (is.fileQa !== was.fileQa && !asked && !answered)
   );
+  // Spec 2496: put on ice since, or back from it while still open. One that got a word since is told as that
+  // alone: a word ends its time on ice.
+  const iced = state.iced !== undefined && state.iced !== before?.iced;
+  const thawed = before?.iced !== undefined && state.iced === undefined && !ruled;
   return [
     ...(before === null ? [change(isItem ? 'filed' : 'sent')] : []),
     ...(edited ? [change('edited')] : []),
     ...followed,
     ...(ruled ? [change(now.ownWords ? 'worded' : 'ruled', now.word)] : []),
+    ...(thawed ? [change('thawed')] : []),
+    ...(iced ? [change('iced', now.iceUntil)] : []),
   ];
 }
 

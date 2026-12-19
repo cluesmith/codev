@@ -220,11 +220,13 @@ export type AttentionKind = 'item' | 'request' | 'stuck' | 'workspace';
  * Spec 2296: what happened to an Attention item (`filed` to `closed`; `worded` for a ruling in the owner's own
  * words, alone or beside a listed word, Issue #2448), a request (`sent`, `answered`,
  * `replied`, `tracked` (Spec 2299's Track pressed), `ended`), a Stuck item (Spec 2294: `appeared`, `cause`
- * for another cause since the same start or an earlier one, `cleared`), a workspace's Decisions file
+ * for another cause since the same start or an earlier one, `cleared`), an item put on ice by the owner and
+ * back from it (Spec 2496: `iced`, `thawed`), a workspace's Decisions file
  * (`unreadable`, `readable`), or that a workspace's list was compared for the first time (`first`).
  */
 export type AttentionWhat =
   | 'filed' | 'edited' | 'asked' | 'answered' | 'ruled' | 'worded' | 'closed'
+  | 'iced' | 'thawed'
   | 'sent' | 'replied' | 'tracked' | 'ended'
   | 'appeared' | 'cause' | 'cleared'
   | 'unreadable' | 'readable'
@@ -255,7 +257,8 @@ export interface DbAttentionChange {
   /**
    * A ruling's word, who answered, why a file cannot be read, or a first comparison's counts as JSON; on
    * `ended`, `tracked` when the request was tracked until then (Spec 2299); a Stuck item's start, and why
-   * when it appeared or its cause changed, as JSON (`StuckDetail`).
+   * when it appeared or its cause changed, as JSON (`StuckDetail`); on `iced` (Spec 2496), the instant it comes
+   * back by itself as ISO-8601, or null until the owner says.
    */
   detail: string | null;
   title: string;

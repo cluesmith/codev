@@ -22,8 +22,10 @@ export interface AttentionState {
   /** How many questions (on a request: the owner's words) and answers it has. */
   asked: number;
   answers: number;
-  /** Whether it waits on the person now. */
+  /** Whether it waits on the person now. An item on ice (Spec 2496) does not. */
   waits: boolean;
+  /** Spec 2496: since when an item is on ice, in epoch ms; absent when it is not. */
+  iced?: number;
   /** A request's latest Track (Spec 2299), in epoch ms; absent when the person never pressed it. */
   tracked?: number;
   /** An item's own text, in the file. Absent on a request. */
@@ -89,6 +91,8 @@ export interface AttentionEntry {
     questionLast: boolean;
     /** Whether it is a request set aside in Tracking: its latest Track came after every answer it has. */
     setAside: boolean;
+    /** Spec 2496: when an item on ice comes back by itself, as ISO-8601; null until the owner says, or not on ice. */
+    iceUntil: string | null;
   };
 }
 
@@ -157,17 +161,35 @@ function inOwnWords(ruling: string, options: DecisionItem['options']): boolean {
   return !options.some((option) => option.word === word);
 }
 
-/** The items under one id. Two or more are compared as one: nothing in the file tells them apart. */
+/**
+ * An instant of an item's time on ice (Spec 2496), from Tower's own record: its ISO time. One that is not is a
+ * fault, and fails the workspace's comparison: kept as NaN it would be stored as null and found changed on every
+ * tick, and told as no date.
+ */
+function iceTime(id: string, what: string, at: string): number {
+  const time = Date.parse(at);
+  if (!Number.isFinite(time)) throw new Error(`item ${id} is on ice with ${what} that is not a time: ${at}`);
+  return time;
+}
+
+/**
+ * The items under one id. Two or more are compared as one: nothing in the file tells them apart. Each carries
+ * what the owner has put on ice (Spec 2496), laid over it with its questions and answers; one on ice waits on
+ * nobody.
+ */
 function itemEntry(id: string, same: readonly DecisionItem[]): AttentionEntry {
   const qa = same.flatMap((item) => item.qa);
   const rulings = same.map((item) => item.currentRuling).filter((ruling) => ruling !== '');
+  const onIce = same.find((item) => item.onIce)?.onIce ?? null;
+  if (onIce?.until != null) iceTime(id, 'an end', onIce.until);
   return {
     kind: 'item',
     id,
     title: oneLine(same[0].question, MAX_ATTENTION_TITLE) || oneLine(id, MAX_ATTENTION_TITLE),
     state: {
       ...threadState(qa),
-      waits: rulings.length < same.length,
+      waits: same.some((item) => item.currentRuling === '' && !item.onIce),
+      ...(onIce === null ? {} : { iced: iceTime(id, 'a start', onIce.since) }),
       item: {
         kind: same[0].kind ?? 'decision',
         text: digest(same.map((item) => [
@@ -190,11 +212,12 @@ function itemEntry(id: string, same: readonly DecisionItem[]): AttentionEntry {
       ownWords: same.some((item) => inOwnWords(item.currentRuling, item.options)),
       ...threadNow(qa),
       setAside: false,
+      iceUntil: onIce?.until ?? null,
     },
   };
 }
 
-/** The open items of a workspace's Decisions file, with the questions and answers laid over them. */
+/** The open items of a workspace's Decisions file, with the questions and answers and the ice laid over them. */
 export function itemEntries(items: readonly DecisionItem[]): AttentionEntry[] {
   const byId = new Map<string, DecisionItem[]>();
   for (const item of items) {
@@ -236,7 +259,7 @@ export function requestEntries(requests: Pick<DecisionRequests, 'open' | 'tracke
       waits: !setAside && request.waitingOn === 'owner',
       ...(request.trackedAt === undefined ? {} : { tracked: trackedTime(request.id, request.trackedAt) }),
     },
-    now: { word: null, ownWords: false, ...threadNow(request.qa), setAside },
+    now: { word: null, ownWords: false, ...threadNow(request.qa), setAside, iceUntil: null },
   });
   return [...requests.open.map((request) => entry(request, false)), ...(requests.tracked ?? []).map((request) => entry(request, true))];
 }
