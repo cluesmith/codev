@@ -44,7 +44,10 @@ vi.mock('../tower-terminals.js', () => ({
 }));
 vi.mock('../tower-utils.js', () => ({ normalizeWorkspacePath: (p: string) => p }));
 vi.mock('../conversation/tower.js', () => ({ inputProfileOfTerminal, interruptWritten }));
-vi.mock('../conversation/input/deliver-line.js', () => ({ deliverLine }));
+vi.mock('../conversation/input/deliver-line.js', async (importActual) => ({
+  ...await importActual<typeof import('../conversation/input/deliver-line.js')>(),
+  deliverLine,
+}));
 vi.mock('../conversation/input/keys.js', () => ({ pressKey, watchHandBack }));
 // The upgrade routes' key check is not under test here.
 vi.mock('../../utils/server-utils.js', async (importActual) => ({

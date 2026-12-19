@@ -275,3 +275,37 @@
 - Seen in passing, not this spec: a Codex architect whose command fails at start is restarted every
   couple of seconds (about a dozen times in its first 20 s; whether it backs off later was not
   watched).
+
+## 2026-12-19, integration review follow-up
+
+- Fast-forwarded the resumed worktree to `1d932abc1`. Porch shows the historic PR approval and a
+  pending verify-approval; neither authorizes merging the new head.
+- `44617f291` addresses the architect's three review findings. Stopped-line return now requires
+  explicitly idle activity **at send time**, with a regression case for `needs-input` then idle.
+  The shared architecture bullets describe the selected program's screen and keys and list the
+  missing `caret-not-at-end` refusal. Press Enter's placeholder detection now measures the same
+  framed text the line path writes, including the space after a final `@` word; original line text
+  stays unchanged for matching. The 1,000-character regression failed before that fix and passed
+  after it.
+- `pnpm install` and `pnpm build` succeeded before tests; line-channel (86 tests) and stopped-line
+  return (27 tests) passed. SC12 remains outstanding pending the owner's hook-trust step
+  (main-416). No gate approval or merge was performed.
+- Dispatched dashboard-e2e run [50456907112](https://github.com/cluesmith/codev/actions/runs/50456907112)
+  on `44617f291`. The thread entry stays local until the next PR commit so this check run stays on
+  the requested head.
+- Dashboard run 50456907112 passed on 44617f291; that head's Unit Tests job did not pass.
+- Merged origin/main (8af7d0dd5, after #2474) without conflicts, no rebase. Pushed de1848f5d and
+  dispatched dashboard-e2e run [50470476033](https://github.com/cluesmith/codev/actions/runs/50470476033)
+  on that head. Still waiting for the owner's scratch hook-trust step (main-417).
+- Owner decision main-426 (2026-12-19 09:26 UTC): **skip SC12**. No real-Codex check was run on
+  this head, and no Codex home was touched. Page send/reply, steering, Stop, image submission and
+  refusal against a real Codex remain unverified on this head. In particular, we have not established
+  whether the reporter emits an interruption before a stopped prompt is recorded (R5.4.4). The
+  stopped-line return was exercised only with a stand-in that emits the event by construction; if
+  the real reporter does not emit it, the page does not return the line. No gate was approved.
+- Unit Tests on 44617f291: seven `tower-websocket-line.test.ts` cases returned `rejected` instead
+  of `written`. The test replaced the whole delivery module with a fake exporting only
+  `deliverLine`, leaving the new pure `lineTextForBox` export missing; LineChannel caught that test
+  exception as a rejection. Reproduced all seven locally. Fixed by mocking only delivery and keeping
+  the actual exports. WebSocket + line-channel: 112 passed; stopped-line suite: 27 passed; rebuilt
+  after the main merge successfully.
