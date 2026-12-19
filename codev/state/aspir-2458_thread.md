@@ -229,3 +229,7 @@ Resolved the Tower routes conflict by retaining both the builder-estimate and qu
 ## Integration review follow-up
 
 Renamed the workspace table heading to Estimate and pinned it in the browser test. The keep-list test now checks the actual estimate writer path. On the preceding installed Porch, `porch progress 2458 90` prints command help and exits 1; the optional estimate command does not block the protocol or change phase state.
+
+## Pre-merge verify (2026-12-19)
+
+Built approval head d54e9abe2 with `pnpm --filter @cluesmith/codev-artifact-canvas build` and `pnpm --filter @cluesmith/codev build`. In packages/codev, ran `TOWER_TEST_PORT=14263 pnpm exec playwright test --config playwright.peers.config.ts spec-2458-estimate-workspace-rows spec-2458-estimate-tower-rows` against the fresh isolated Tower serving that build. All eight passed: phone and desktop showed the accessible plain-text estimate, no bar or text when unset, and no taller rows. Workspace showed the Estimate heading; Tower kept the estimate on the phase line. The live Tower was not used. No human verify was requested. This is the final thread entry before the Porch merge task.
