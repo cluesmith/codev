@@ -4,7 +4,7 @@
  * tunnel an over-limit body still arriving fast can cost the tunnel session on older Node lines.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
+import { NOT_ATTACHABLE, PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
 import { uploadPasteImage } from '../src/lib/api.js';
 import { PasteImageTooLargeError, PasteImageUploadError, pasteImageFailureNotice } from '../src/lib/paste-image.js';
 
@@ -45,6 +45,14 @@ describe('uploadPasteImage and the paste limit', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('refuses oversized documents before upload and names them as files in the terminal', async () => {
+    const fetchMock = towerStoring();
+    const pdf = new Blob([new Uint8Array(PASTE_IMAGE_MAX_BYTES + 1)], { type: 'application/pdf' });
+    const err = await uploadPasteImage(pdf).catch((error: unknown) => error);
+    expect(pasteImageFailureNotice(err)).toContain('[File too large: 10.1 MB, and the limit is 10 MB]');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('makes one request for an image exactly at the limit', async () => {
     const fetchMock = towerStoring();
 
@@ -66,6 +74,16 @@ describe('uploadPasteImage and the paste limit', () => {
     expect(String(fetchMock.mock.calls[1][0])).toBe('/t/other/workspace/abc/api/paste-image');
   });
 
+  it('Issue #2460: given the file\'s name, sends it encoded in the query, for Tower to check a text file by and keep it under; none for an image without one', async () => {
+    const fetchMock = towerStoring();
+
+    await uploadPasteImage(new Blob(['%PDF-'], { type: 'application/pdf' }), undefined, '/t/other/workspace/abc/', 'Q3 report & notes?.pdf');
+    await uploadPasteImage(new Blob(['png'], { type: 'image/png' }), undefined, '/t/other/workspace/abc/');
+
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/t/other/workspace/abc/api/paste-image?name=Q3%20report%20%26%20notes%3F.pdf');
+    expect(String(fetchMock.mock.calls[1][0])).toBe('/t/other/workspace/abc/api/paste-image');
+  });
+
   it('the terminal notice names the size and the limit for an over-limit image, and stays generic otherwise', () => {
     expect(pasteImageFailureNotice(new PasteImageTooLargeError(12 * MiB))).toContain('[Image too large: 12.0 MB, and the limit is 10 MB]');
     expect(pasteImageFailureNotice(new Error('Image upload failed: 500'))).toContain('[Image upload failed]');
@@ -78,15 +96,15 @@ describe('uploadPasteImage and Tower\'s refusals (Spec 2337 R1.2)', () => {
   });
 
   it('throws PasteImageUploadError with Tower\'s reason, and the terminal notice says it', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Not an image: PNG, JPEG, GIF or WebP only' }), { status: 415 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: NOT_ATTACHABLE }), { status: 415 })));
 
     const upload = uploadPasteImage(new Blob(['plain text'], { type: 'image/png' }));
 
     await expect(upload).rejects.toBeInstanceOf(PasteImageUploadError);
     const err = await upload.catch((caught: unknown) => caught) as PasteImageUploadError;
     expect(err.status).toBe(415);
-    expect(err.reason).toBe('Not an image: PNG, JPEG, GIF or WebP only');
-    expect(pasteImageFailureNotice(err)).toContain('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]');
+    expect(err.reason).toBe(NOT_ATTACHABLE);
+    expect(pasteImageFailureNotice(err)).toContain(`[Image upload failed: ${NOT_ATTACHABLE}]`);
   });
 
   it('a refusal with no reason in its answer stays generic in the notice', async () => {

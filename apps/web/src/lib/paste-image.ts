@@ -1,9 +1,9 @@
-import { pasteImageTooLargeMessage } from '@cluesmith/codev-types';
+import { fileTooLargeMessage, pasteImageTooLargeMessage } from '@cluesmith/codev-types';
 
 /** A pasted image over PASTE_IMAGE_MAX_BYTES, refused before any request was made (#2161). */
 export class PasteImageTooLargeError extends Error {
-  constructor(readonly bytes: number) {
-    super(pasteImageTooLargeMessage(bytes));
+  constructor(readonly bytes: number, document = false) {
+    super(document ? fileTooLargeMessage(bytes) : pasteImageTooLargeMessage(bytes));
     this.name = 'PasteImageTooLargeError';
   }
 }

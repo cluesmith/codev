@@ -462,7 +462,7 @@ export class FixtureInputDriver implements InputDriver {
   }
 
   get attachButton(): Locator {
-    return this.view.getByRole('button', { name: 'Attach an image', exact: true });
+    return this.view.getByRole('button', { name: 'Attach a file', exact: true });
   }
 
   async open(entries: readonly ConversationEntry[], script?: LineScript): Promise<void> {

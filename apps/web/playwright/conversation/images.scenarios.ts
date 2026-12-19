@@ -7,16 +7,17 @@
  * SC1 (paste), SC2 (the button, drop, remove), SC3 (sent, taken and drawn), SC4 (refusals, in place), SC8
  * (queued, lines that come back, the hand-back, Press Enter), SC9 (an older Tower), SC11 (a reload, the
  * history), SC14 (Stop cancels a line while its images are attached), and SC2.18 with images in the box.
+ * Issue #2460: a PDF and a text file beside an image, and a Word file refused, through the same button.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, type Locator } from '@playwright/test';
-import type { ConversationEntry } from '@cluesmith/codev-types';
+import { NOT_ATTACHABLE, type ConversationEntry } from '@cluesmith/codev-types';
 import { image, queue, text, user } from '../../__tests__/conversation/fixtures.js';
 import { DESKTOP, PHONE, type InputDriver, type InputFile, type InputScenario } from './driver.js';
-import { CIRCLE, FIFTH, HEIC, LYING, NOTES, SQUARE, STRIPES, TOO_LARGE, TRIANGLE } from './imageFiles.js';
+import { CIRCLE, FIFTH, HEIC, LETTER, LYING, NOTES, PAPER, SQUARE, STRIPES, TOO_LARGE, TRIANGLE } from './imageFiles.js';
 import {
   IDLE,
   expectNoSeriousAxeViolations,
@@ -28,6 +29,9 @@ import {
   settledLines,
   working,
 } from './input.scenarios.js';
+
+/** What the box says of files not on the list (Issue #2460), after their names. */
+const NOT_ON_LIST = `${NOT_ATTACHABLE.charAt(0).toLowerCase()}${NOT_ATTACHABLE.slice(1)}`;
 
 /** The phone first: there the conversation view is the usable one, and the button is the only way in. */
 const BOTH = [PHONE, DESKTOP] as const;
@@ -292,7 +296,7 @@ const imagesAlone: InputScenario = {
 };
 
 const refusedHere: InputScenario = {
-  name: 'SC4, R3.7: refused in place, the text kept: an image over the limit, files that are not images Claude Code takes, a fifth image, and images with a command; the good files of the same pick are attached',
+  name: 'SC4, R3.7: refused in place, the text kept: an image over the limit, files not on the list (Issue #2460), a fifth image, and images with a command; the good files of the same pick are attached',
   viewports: BOTH,
   async run(driver) {
     await driver.open(session());
@@ -301,9 +305,8 @@ const refusedHere: InputScenario = {
     await driver.attach([TOO_LARGE]);
     await expect(notice(driver)).toContainText('huge.png: Image too large: 10.1 MB, and the limit is 10 MB.');
     await expect(attached(driver)).toHaveCount(0);
-    await driver.attach([NOTES, SQUARE, HEIC]);
-    await expect(notice(driver)).toContainText('notes.txt: not an image Claude Code takes (PNG, JPEG, GIF or WebP).');
-    await expect(notice(driver)).toContainText('photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP).');
+    await driver.attach([LETTER, SQUARE, HEIC]);
+    await expect(notice(driver)).toContainText(`letter.docx, photo.heic: ${NOT_ON_LIST}.`);
     await expectReady(driver, [SQUARE]);
 
     await driver.attach([TRIANGLE, CIRCLE, STRIPES, FIFTH]);
@@ -334,7 +337,7 @@ const notUploaded: InputScenario = {
 
     // A file whose type lies: Tower reads its bytes, and its reason is the one shown.
     await driver.attach([LYING]);
-    await expect(failed).toContainText('Not uploaded: Not an image: PNG, JPEG, GIF or WebP only');
+    await expect(failed).toContainText(`Not uploaded: ${NOT_ATTACHABLE}`);
     await pressIt(driver, removeButton(driver, 1, 1));
     await expect(attached(driver)).toHaveCount(0);
 
@@ -667,12 +670,62 @@ const keyboardUp: InputScenario = {
   },
 };
 
+/** A document's place in the strip or a sent line: its name, then its size (Issue #2460). */
+const named = (file: InputFile): string => `${file.name}${file.buffer.length} B`;
+
+const documents: InputScenario = {
+  name: 'Issue #2460: a PDF and a text file attached with the same button as an image, a Word file refused in place; each document its name and size, never drawn; sent with the image, the documents drawn by name and size from Sending to the recorded prompt, Tower\'s paths never shown',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    await driver.setState(IDLE);
+    await driver.box.fill('read these');
+    await driver.attach([PAPER, NOTES, SQUARE, LETTER]);
+    await expect(notice(driver)).toContainText(`letter.docx: ${NOT_ON_LIST}.`);
+    const strip = driver.view.getByRole('list', { name: 'Attached files' });
+    await expect(strip.getByRole('listitem')).toHaveCount(3);
+    await expect(driver.view.locator('.cv-attachment[data-state="ready"]')).toHaveCount(3);
+    // Only the image is drawn; each document is its name and size.
+    await expectPictures(strip.getByRole('img'), [SQUARE], 64);
+    await expect(strip.locator('.cv-attachment-file')).toHaveText([named(PAPER), named(NOTES)]);
+    const remove = strip.getByRole('button', { name: 'Remove paper.pdf', exact: true });
+    await expect(remove).toBeVisible();
+    if (driver.viewport.touch) expect((await remove.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    const [paper, notes, square] = await pathsOf(driver, [PAPER, NOTES, SQUARE]);
+    // Kept under its own name, made safe.
+    expect(path.basename(paper!)).toMatch(/^paste-[0-9a-f-]{36}-paper\.pdf$/u);
+    expect(path.basename(notes!)).toMatch(/^paste-[0-9a-f-]{36}-notes\.txt$/u);
+    await expectNoSeriousAxeViolations(driver.page);
+
+    await sendIt(driver);
+    await expect(strip).toHaveCount(0);
+    const row = rowOf(driver, 'read these');
+    const files = row.getByRole('list', { name: 'Files sent' }).getByRole('listitem');
+    await expect(row.locator('.cv-sent-word')).toHaveText('Sent', { timeout: 10_000 });
+    await expect(files).toHaveText([named(PAPER), named(NOTES)]);
+    await expectPictures(sentImages(row), [SQUARE], 96);
+    expect(await driver.sentAttachments()).toEqual([[paper, notes, square]]);
+
+    // The record shows what Tower wrote: the image's placeholder, the text, then a line per document.
+    await driver.append([user([text(`[Image #1] read these\nAttached: ${paper}\nAttached: ${notes}`), image], { origin: { kind: 'human' } })]);
+    await expect(row).not.toHaveAttribute('data-item-id', /^sent:/);
+    await expect(row).toHaveCount(1);
+    await expect(files).toHaveText([named(PAPER), named(NOTES)]);
+    await expectPictures(sentImages(row), [SQUARE], 96);
+    await expect(row).not.toContainText('Attached:');
+    await expect(row).not.toContainText('paste-');
+    await expectNoSeriousAxeViolations(driver.page);
+    expect(await settledLines(driver)).toEqual(['read these']);
+  },
+};
+
 export const imageScenarios: readonly InputScenario[] = [
   pasteWithText,
   fromTheDevice,
   buttonDropRemove,
   headline,
   imagesAlone,
+  documents,
   refusedHere,
   notUploaded,
   queued,

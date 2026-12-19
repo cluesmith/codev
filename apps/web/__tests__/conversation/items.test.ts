@@ -219,6 +219,20 @@ describe('every item kind of R5.1', () => {
     expect(parts('[Image #3] beside [Image #4]', 2)[0]).toEqual({ type: 'text', text: 'beside [Image #4]' });
     expect(parts('[Image #1] typed by hand', 0)).toEqual([{ type: 'text', text: '[Image #1] typed by hand' }]);
   });
+
+  it('a prompt\'s documents (Issue #2460): the "Attached: <path>" lines Tower wrote at its end leave its text', () => {
+    const paper = '/state/paste-images/paste-0f8fad5b-d9cb-469f-a165-70867728950e-paper.pdf';
+    const [item] = items([user([text(`read this\nAttached: ${paper}`)], { origin: { kind: 'human' } })]);
+    expect(item).toMatchObject({ kind: 'prompt', parts: [{ type: 'text', text: 'read this' }], documents: [paper] });
+    const [alone] = items([user([text(`Attached: ${paper}`)], { origin: { kind: 'human' } })]);
+    expect(alone).toMatchObject({ kind: 'prompt', parts: [], documents: [paper] });
+    // A path not named as Tower names an upload, or a line before the end, stays text.
+    const [typed] = items([user([text('Attached: /etc/passwd')], { origin: { kind: 'human' } })]);
+    expect(typed).toMatchObject({ parts: [{ type: 'text', text: 'Attached: /etc/passwd' }] });
+    expect(typed).not.toHaveProperty('documents');
+    const [middle] = items([user([text(`Attached: ${paper}\nthen words`)], { origin: { kind: 'human' } })]);
+    expect(middle).not.toHaveProperty('documents');
+  });
 });
 
 describe('one entry with several blocks', () => {

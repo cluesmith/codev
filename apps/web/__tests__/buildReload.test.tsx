@@ -298,7 +298,7 @@ describe('what the page holds', () => {
   });
 
   it("the conversation view's attached pictures are marked not yet sent, and are not once removed", () => {
-    const image = { id: 1, file: new Blob(['x']), name: 'x.png', preview: 'blob:x', state: 'ready' as const, path: '/tmp/x.png' };
+    const image = { id: 1, kind: 'image' as const, file: new Blob(['x']), name: 'x.png', preview: 'blob:x', state: 'ready' as const, path: '/tmp/x.png' };
     const { rerender } = render(<Attachments attachments={[image]} remove={() => {}} retry={() => {}} />);
     expect(holdsUnsent(document)).toBe(true);
     rerender(<Attachments attachments={[]} remove={() => {}} retry={() => {}} />);

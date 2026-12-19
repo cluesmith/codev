@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NOT_ATTACHABLE } from '@cluesmith/codev-types';
 import { TerminalLink, type LinkFrame } from '../../../src/components/terminalLink.js';
 import { InputBox } from '../../../src/conversation/input/InputBox.js';
 import { TypingHistory, type InputStorage } from '../../../src/conversation/input/history.js';
@@ -19,6 +20,8 @@ interface Upload {
   signal: AbortSignal | undefined;
   /** The base of the route it went to (Issue #2401); undefined for the page's own. */
   base?: string;
+  /** The file's own name, sent with it (Issue #2460). */
+  name?: string;
   resolve(answer: { path: string }): void;
   reject(err: unknown): void;
 }
@@ -26,9 +29,9 @@ interface Upload {
 const uploads: Upload[] = [];
 
 vi.mock('../../../src/lib/api.js', () => ({
-  uploadPasteImage: (blob: Blob, signal?: AbortSignal, base?: string) =>
+  uploadPasteImage: (blob: Blob, signal?: AbortSignal, base?: string, name?: string) =>
     new Promise((resolve, reject) => {
-      uploads.push({ blob, signal, base, resolve, reject });
+      uploads.push({ blob, signal, base, name, resolve, reject });
     }),
 }));
 
@@ -131,7 +134,7 @@ function mount(props: Partial<HarnessProps> = {}) {
 
 const box = () => screen.getByRole('textbox', { name: 'Type to the agent' }) as HTMLTextAreaElement;
 const sendButton = () => screen.getByRole('button', { name: 'Send' });
-const attachButton = () => screen.getByRole('button', { name: 'Attach an image' });
+const attachButton = () => screen.getByRole('button', { name: 'Attach a file' });
 const picker = () => document.querySelector('input[type="file"]') as HTMLInputElement;
 const thumbnails = () => screen.queryAllByRole('img').map(img => [img.getAttribute('alt'), img.getAttribute('title')]);
 const notice = () => document.querySelector('.cv-input-notice-text')?.textContent ?? null;
@@ -214,6 +217,48 @@ describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
     expect(revoked).toEqual([]);
   });
 
+  it('names nameless PDF files and distinguishes their remove buttons', () => {
+    mount();
+    connection.ready({ images: true });
+    const pdf = () => new File(['%PDF-1.7'], '', { type: 'application/pdf' });
+    pick(pdf(), pdf());
+    expect(uploads.map(u => u.name)).toEqual(['file', 'file']);
+    expect(screen.getByRole('button', { name: 'Remove file (1 of 2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove file (2 of 2)' })).toBeInTheDocument();
+  });
+
+  it('a PDF and a text file (Issue #2460): each its name and size in the strip, never drawn, uploaded with its name, and sent with the image', async () => {
+    mount();
+    connection.ready({ images: true });
+    const paper = new File(['%PDF-1.7 invented'], 'paper.pdf', { type: 'application/pdf' });
+    const notes = new File(['# Notes\n'], 'notes.md', { type: '' });
+    pick(png('a.png'), paper, notes);
+    // A document with its name, for Tower's check; the image by its bytes alone, as before.
+    expect(uploads.map(u => u.name)).toEqual([undefined, 'paper.pdf', 'notes.md']);
+    // Only the image is drawn.
+    expect(thumbnails()).toEqual([['Image 1 of 1', 'a.png']]);
+    const strip = screen.getByRole('list', { name: 'Attached files' });
+    expect(strip.querySelectorAll('.cv-attachment-file-name')).toHaveLength(2);
+    expect(strip).toHaveTextContent('paper.pdf17 B');
+    expect(strip).toHaveTextContent('notes.md8 B');
+    expect(sendButton()).toHaveAccessibleDescription('A file is still uploading');
+    expect(screen.getByRole('button', { name: 'Remove paper.pdf' })).toBeInTheDocument();
+    await uploaded(0, '/state/paste-images/paste-0f8fad5b-d9cb-469f-a165-70867728950e.png');
+    await uploaded(1, '/state/paste-images/paste-1f8fad5b-d9cb-469f-a165-70867728950e-paper.pdf');
+    await uploaded(2, '/state/paste-images/paste-2f8fad5b-d9cb-469f-a165-70867728950e-notes.md');
+    type('read these');
+    send();
+    expect(connection.lines()).toEqual([{
+      id: 1,
+      text: 'read these',
+      attachments: [
+        '/state/paste-images/paste-0f8fad5b-d9cb-469f-a165-70867728950e.png',
+        '/state/paste-images/paste-1f8fad5b-d9cb-469f-a165-70867728950e-paper.pdf',
+        '/state/paste-images/paste-2f8fad5b-d9cb-469f-a165-70867728950e-notes.md',
+      ],
+    }]);
+  });
+
   it('a line of images alone: Enter sends it, with the text \'\'', async () => {
     mount();
     connection.ready({ images: true });
@@ -233,7 +278,7 @@ describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
     pick(new File(['x'], 'photo.heic', { type: 'image/heic' }), big, png('ok.png'));
     expect(thumbnails()).toEqual([['Image 1 of 1', 'ok.png']]);
     expect(uploads).toHaveLength(1);
-    expect(notice()).toBe('photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP). big.png: Image too large: 11.0 MB, and the limit is 10 MB.');
+    expect(notice()).toBe('photo.heic: only images (PNG, JPEG, GIF, WebP), PDFs and text files (TXT, Markdown, CSV, JSON, log) can be attached; not Word, Excel or other office files. big.png: Image too large: 11.0 MB, and the limit is 10 MB.');
   });
 
   it('a fifth image is not attached, and named', () => {
@@ -264,8 +309,8 @@ describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
     connection.ready({ images: true });
     const file = png('a.png');
     pick(file);
-    await act(async () => uploads[0]!.reject(new PasteImageUploadError(415, 'not an image Claude Code takes (PNG, JPEG, GIF or WebP)')));
-    expect(screen.getByText('Not uploaded: not an image Claude Code takes (PNG, JPEG, GIF or WebP)')).toBeInTheDocument();
+    await act(async () => uploads[0]!.reject(new PasteImageUploadError(415, NOT_ATTACHABLE)));
+    expect(screen.getByText(`Not uploaded: ${NOT_ATTACHABLE}`)).toBeInTheDocument();
     expect(sendButton()).toHaveAccessibleDescription('An image was not uploaded: try again or remove it');
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again: image 1 of 1' }));
@@ -327,11 +372,12 @@ describe('paste and drop (R3.1, R3.3)', () => {
     expect(uploads).toEqual([]);
   });
 
-  it('images dropped on the box are attached; anything else dropped is the browser\'s', () => {
+  it('files dropped on the box are attached, a text file as well as an image (Issue #2460); a drop of no file is the browser\'s', () => {
     mount();
     connection.ready({ images: true });
     const container = document.querySelector('.cv-input')!;
     const image = png('drop.png');
+    const notes = new File(['t'], 'a.txt', { type: 'text/plain' });
     let notPrevented = true;
     act(() => {
       notPrevented = fireEvent.drop(container, { dataTransfer: { files: [image], types: ['Files'] } });
@@ -339,10 +385,15 @@ describe('paste and drop (R3.1, R3.3)', () => {
     expect(notPrevented).toBe(false);
     expect(uploads.map(u => u.blob)).toEqual([image]);
     act(() => {
-      notPrevented = fireEvent.drop(container, { dataTransfer: { files: [new File(['t'], 'a.txt', { type: 'text/plain' })], types: ['Files'] } });
+      notPrevented = fireEvent.drop(container, { dataTransfer: { files: [notes], types: ['Files'] } });
+    });
+    expect(notPrevented).toBe(false);
+    expect(uploads.map(u => u.blob)).toEqual([image, notes]);
+    act(() => {
+      notPrevented = fireEvent.drop(container, { dataTransfer: { files: [], types: ['text/plain'] } });
     });
     expect(notPrevented).toBe(true);
-    expect(uploads).toHaveLength(1);
+    expect(uploads).toHaveLength(2);
   });
 });
 
@@ -370,7 +421,7 @@ describe('where images cannot go (R3.8)', () => {
     connection.reconnect();
     connection.ready({ images: true });
     expect(attachButton()).toBeEnabled();
-    expect(attachButton()).toHaveAccessibleDescription('Attach an image');
+    expect(attachButton()).toHaveAccessibleDescription('Attach a file');
   });
 });
 

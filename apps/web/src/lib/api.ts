@@ -513,17 +513,22 @@ export async function stopAll(): Promise<void> {
 }
 
 /**
- * Upload a pasted or attached image to the server and return the path Tower kept it at (Issue #252,
- * Spec 2337). An image over the limit is refused here, with no request (PasteImageTooLargeError): Tower
+ * Upload a pasted or attached image, or an attached document (Issue #2460), to the server and return the
+ * path Tower kept it at (Issue #252, Spec 2337). `name` is the file's own name: Tower keeps a document under
+ * it, made safe, and takes a text file only by it. A file over the limit is refused here, with no request (PasteImageTooLargeError): Tower
  * would refuse it with 413 anyway, and an over-limit upload through the cloud tunnel is what can cost the
  * tunnel session on older Node lines (#2161). Tower's refusal comes back as a PasteImageUploadError with
  * Tower's reason when it gave one. `signal` aborts the upload (an image removed while it uploads).
  * `base` is where it goes: by default the page's own routes; a workspace's (`<workspaceBase>api/paste-image`,
  * the same handler) for an agent of a workspace shown on a page that is not its own (Issue #2401).
  */
-export async function uploadPasteImage(blob: Blob, signal?: AbortSignal, base?: string): Promise<{ path: string }> {
-  if (blob.size > PASTE_IMAGE_MAX_BYTES) throw new PasteImageTooLargeError(blob.size);
-  const res = await fetch(apiUrl('api/paste-image', base), {
+export async function uploadPasteImage(blob: Blob, signal?: AbortSignal, base?: string, name?: string): Promise<{ path: string }> {
+  if (blob.size > PASTE_IMAGE_MAX_BYTES) {
+    const document = !blob.type.startsWith('image/') && (Boolean(name) || blob.type === 'application/pdf');
+    throw new PasteImageTooLargeError(blob.size, document);
+  }
+  const named = name === undefined || name === '' ? '' : `?name=${encodeURIComponent(name)}`;
+  const res = await fetch(`${apiUrl('api/paste-image', base)}${named}`, {
     method: 'POST',
     headers: {
       'Content-Type': blob.type || 'image/png',

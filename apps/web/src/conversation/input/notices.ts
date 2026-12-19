@@ -62,35 +62,42 @@ export function cameBack(progress: LineProgress): boolean {
   return progress !== 'waiting' && progress !== 'sending' && progress !== 'written';
 }
 
-/** Where what came back with a line went: its text into the box or the history, its images into the box. */
-function returnedWhere(to: ReturnedTo, what: ReturnedWhat): string {
+/**
+ * Where what came back with a line went: its text into the box or the history, its images into the box.
+ * `many` names them: `images`, or `files` once any is a document (Issue #2460).
+ */
+function returnedWhere(to: ReturnedTo, what: ReturnedWhat, many: string): string {
   if (what === 'text') return to === 'box' ? 'Your text is back in the box.' : 'Press ↑ to get it back.';
-  if (what === 'images') return 'Its images are back in the box.';
-  return to === 'box' ? 'Your line and its images are back in the box.' : 'Its images are back in the box: press ↑ to get its text back.';
+  if (what === 'images') return `Its ${many} are back in the box.`;
+  return to === 'box' ? `Your line and its ${many} are back in the box.` : `Its ${many} are back in the box: press ↑ to get its text back.`;
 }
+
+/** R5.4 for a line with a document (Issue #2460): the file gone may not be an image. */
+const FILE_MISSING = 'Not sent: a file was no longer on Tower. Try again on it, then Send.';
 
 /**
  * The notice for lines that came back together: the first one's cause, where it went, and how many more
  * came back behind it.
  */
-export function returnedNotice(progress: LineProgress, to: ReturnedTo, more: number, what: ReturnedWhat = 'text'): BoxNotice {
+export function returnedNotice(progress: LineProgress, to: ReturnedTo, more: number, what: ReturnedWhat = 'text', many = 'images'): BoxNotice {
   const cause = progress === 'dropped' && what !== 'text' ? DROPPED_WITH_IMAGES : CAUSE[progress] ?? { text: 'Not sent.', openTerminal: false };
-  const where = returnedWhere(to, what);
+  const said = progress === 'image-missing' && many !== 'images' ? FILE_MISSING : cause.text;
+  const where = returnedWhere(to, what, many);
   const behind = more === 0 ? '' : ` ${more === 1 ? 'The line' : `${more} lines`} waiting behind it ${more === 1 ? 'was' : 'were'} not sent either: press ↑ to get ${more === 1 ? 'it' : 'them'} back.`;
-  return { text: `${cause.text} ${where}${behind}`, openTerminal: cause.openTerminal, clearIt: cause.clearIt };
+  return { text: `${said} ${where}${behind}`, openTerminal: cause.openTerminal, clearIt: cause.clearIt };
 }
 
 /** What the box says when Send sent nothing; null when there is nothing to say (an empty box). */
-export function refusedNotice(reason: SendRefusal): BoxNotice | null {
+export function refusedNotice(reason: SendRefusal, many = 'images'): BoxNotice | null {
   switch (reason) {
     case 'empty':
       return null;
     case 'too-long':
       return { text: 'Too long to send from here (over 64 KiB). Nothing was sent.', openTerminal: false };
     case 'no-images':
-      return { text: 'Images cannot be sent on this connection: nothing was sent. Your line and its images are still here.', openTerminal: false };
+      return { text: `${many.charAt(0).toUpperCase()}${many.slice(1)} cannot be sent on this connection: nothing was sent. Your line and its ${many} are still here.`, openTerminal: false };
     case 'too-many-images':
-      return { text: `At most ${LINE_IMAGES_MAX} images go in one line: nothing was sent.`, openTerminal: false };
+      return { text: `At most ${LINE_IMAGES_MAX} ${many} go in one line: nothing was sent.`, openTerminal: false };
     case 'not-connected':
       return { text: 'Not connected, so nothing was sent. Your text is still here: press Enter again once reconnected.', openTerminal: false };
     case 'checking':

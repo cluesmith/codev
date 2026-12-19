@@ -19,9 +19,12 @@ vi.mock('../../src/conversation/streams.js', async original => ({
   conversationStreams: () => ({ acquire: () => feed, release: () => {}, show: () => {}, hide: () => {} }),
 }));
 
+/** The id Tower's stand-in gives a document's upload (Issue #2460): named as Tower names one. */
+const DOC_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
 vi.mock('../../src/lib/api.js', async original => ({
   ...(await original<typeof import('../../src/lib/api.js')>()),
-  uploadPasteImage: async (file: File) => ({ path: `/p/${file.name}` }),
+  uploadPasteImage: async (file: File) => ({ path: file.type.startsWith('image/') ? `/p/${file.name}` : `/p/paste-images/paste-${DOC_ID}-${file.name}` }),
 }));
 
 let link: TerminalLink;
@@ -88,10 +91,11 @@ function shape(row: HTMLElement) {
 
 const attached = () => [...document.querySelectorAll('.cv-attachment-thumb')].map(img => urls.get(img.getAttribute('src') ?? ''));
 
-/** Attach these images, type the text, and press Send. */
+/** Attach these files (images by a `.png` name, else a document), type the text, and press Send. */
 async function send(line: string, ...names: string[]): Promise<void> {
+  const files = names.map(name => new File([name], name, { type: name.endsWith('.png') ? 'image/png' : '' }));
   await act(async () => {
-    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: names.map(name => new File([name], name, { type: 'image/png' })) } });
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } });
   });
   act(() => {
     if (line !== '') fireEvent.change(box(), { target: { value: line } });
@@ -178,6 +182,67 @@ describe('a line with images, from sent to recorded (R5.1, R5.2, R6.3)', () => {
       { images: [], notes: ['Image 1: shown only in the terminal.'], text: ['look'], word: null },
       { images: TWO, notes: [], text: ['look'], word: 'Sent' },
     ]);
+  });
+});
+
+describe('a line with documents (Issue #2460)', () => {
+  /** The documents a prompt draws: each its name and, when the page has its copy, its size. */
+  const files = (row: HTMLElement) => [...row.querySelectorAll('.cv-line-files li')].map(item => item.textContent);
+
+  it('sent with an image: the image a thumbnail, the documents by name and size, the path never shown; taken by the record of what Tower wrote', async () => {
+    mount();
+    await send('read these', 'a.png', 'paper.pdf', 'notes.md');
+    expect(sent.filter(frame => frame.type === 'line').map(frame => frame.payload)).toEqual([
+      { id: 1, text: 'read these', attachments: ['/p/a.png', `/p/paste-images/paste-${DOC_ID}-paper.pdf`, `/p/paste-images/paste-${DOC_ID}-notes.md`] },
+    ]);
+    expect(shape(prompts()[1])).toEqual({ images: [['Image 1 of 1', 'a.png']], notes: [], text: ['read these'], word: 'Sending…' });
+    expect(files(prompts()[1])).toEqual(['paper.pdf9 B', 'notes.md8 B']);
+    answer('line-result', { id: 1, status: 'written' });
+
+    record(withImages(`[Image #5] read these\nAttached: /p/paste-images/paste-${DOC_ID}-paper.pdf\nAttached: /p/paste-images/paste-${DOC_ID}-notes.md`, 1));
+    expect(prompts()).toHaveLength(2);
+    expect(prompts()[1].dataset.itemId).toMatch(/^entry:/u);
+    expect(shape(prompts()[1])).toEqual({ images: [['Image 1 of 1', 'a.png']], notes: [], text: ['read these'], word: 'Sent' });
+    expect(files(prompts()[1])).toEqual(['paper.pdf9 B', 'notes.md8 B']);
+    expect(document.querySelector('.cv-list')!.textContent).not.toContain('Attached:');
+  });
+
+  it('a document alone: no text, its record "Attached: <path>" alone; after a reload, its name from the path, no size', async () => {
+    const recorded = withImages(`Attached: /p/paste-images/paste-${DOC_ID}-paper.pdf`, 0);
+    const first = mount();
+    await send('', 'paper.pdf');
+    expect(sent.filter(frame => frame.type === 'line').map(frame => frame.payload)).toEqual([
+      { id: 1, text: '', attachments: [`/p/paste-images/paste-${DOC_ID}-paper.pdf`] },
+    ]);
+    answer('line-result', { id: 1, status: 'written' });
+    record(recorded);
+    expect(prompts()).toHaveLength(2);
+    expect(shape(prompts()[1])).toMatchObject({ text: [], word: 'Sent' });
+    expect(files(prompts()[1])).toEqual(['paper.pdf9 B']);
+    first.unmount();
+    feed = newFeed('s1', [recorded]);
+    mount();
+    expect(files(prompts()[0])).toEqual(['paper.pdf']);
+    expect(shape(prompts()[0]).text).toEqual([]);
+  });
+
+  it('words the person typed that read "Attached:" are text, never a document; nor a path named as Tower\'s outside its uploads folder', async () => {
+    const typed = `Attached: /tmp/paste-${DOC_ID}-paper.pdf`;
+    feed = newFeed('s1', [withImages('Attached: /etc/passwd', 0), withImages(typed, 0)]);
+    mount();
+    expect(shape(prompts()[0]).text).toEqual(['Attached: /etc/passwd']);
+    expect(files(prompts()[0])).toEqual([]);
+    expect(shape(prompts()[1]).text).toEqual([typed]);
+    expect(files(prompts()[1])).toEqual([]);
+  });
+
+  it('a queued line with a document (one this page did not send, or after a reload): its text, and the document by name, never the path', () => {
+    feed = newFeed('s1', [queue('enqueue', `read this\nAttached: /p/paste-images/paste-${DOC_ID}-paper.pdf`)]);
+    mount();
+    const queued = document.querySelector<HTMLElement>('.cv-list article[data-item-id^="queued:"]')!;
+    expect(queued.querySelector('.cv-queued')!.textContent).toBe('Queued read this');
+    expect(files(queued)).toEqual(['paper.pdf']);
+    expect(queued.textContent).not.toContain('Attached:');
   });
 });
 

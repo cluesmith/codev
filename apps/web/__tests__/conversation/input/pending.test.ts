@@ -1,7 +1,7 @@
 /** Spec 2141 detail 4 and D3: the page's own lines, as the record shows them; R8.11's "not taken yet". */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { ConversationEntry } from '@cluesmith/codev-types';
+import { withAttached, type ConversationEntry } from '@cluesmith/codev-types';
 import { buildConversation } from '../../../src/conversation/model/items.js';
 import {
   NOT_TAKEN_AFTER_MS,
@@ -185,6 +185,22 @@ describe('a line with images (Spec 2337 R5.2)', () => {
     const seen = see([one, two], [second]);
     expect(seen.get(one.key)).toEqual({ seen: 'no' });
     expect(seen.get(two.key)).toEqual({ seen: 'taken', uuid: second.uuid });
+  });
+});
+
+describe('a line with documents (Issue #2460)', () => {
+  const PAPER = '/state/paste-images/paste-0f8fad5b-d9cb-469f-a165-70867728950e-paper.pdf';
+  const withImage = (value: string) => user([text(value), image], { origin: { kind: 'human' } });
+
+  it('is taken by the prompt of what Tower wrote: its image placeholder, its text, then "Attached: <path>"', () => {
+    const sent = line(withAttached('read this', [PAPER]), { images: 1 });
+    const recorded = withImage(`[Image #2] read this\nAttached: ${PAPER}`);
+    expect(see([sent], [recorded]).get(sent.key)).toEqual({ seen: 'taken', uuid: recorded.uuid });
+  });
+
+  it('is not taken by its text without the document', () => {
+    const sent = line(withAttached('read this', [PAPER]));
+    expect(see([sent], [prompt('read this')]).get(sent.key)).toEqual({ seen: 'no' });
   });
 });
 
