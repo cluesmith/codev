@@ -66,15 +66,15 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage, dropSharedBuilds, stuckHeldInMemory, towerPeerReadSources } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedBuilds, sendQuotaAlarm, stuckHeldInMemory, towerPeerReadSources } from './tower-routes.js';
 import { startAttentionComparer, stopAttentionComparer } from './attention/comparer.js';
 import { startFollowupDue } from './attention/followup-due.js';
 import { runningWorkspacePaths } from './tower-messages.js';
 import { startNotifications, stopNotifications, towerNotificationDeps } from './notifications.js';
-import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster, getMailboxDrainer, makeDeliveryPorts } from './mailbox-wiring.js';
+import { resolveProfileForSession, startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster, getMailboxDrainer, makeDeliveryPorts } from './mailbox-wiring.js';
 import { startConversationLive, stopConversationView, sweepRememberedRecords } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
-import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
+import { getMachineManagerStatus, initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { initMachineShells, shutdownMachineShells, adoptMachineShells } from './machine-shells.js';
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { setAttentionLogWarning } from './machine-decisions.js';
@@ -106,7 +106,12 @@ import { DEFAULT_TOWER_PORT, AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { validateHost, getExpectedKey, selectWsSubprotocol } from '../utils/server-utils.js';
 import { version } from '../../version.js';
 import { isWindows } from '../../lib/platform.js';
-import { machineConfigFiles } from '../../lib/config.js';
+import { loadMachineLayers, machineConfigFiles, resolveQuotaAlarmSettings } from '../../lib/config.js';
+import { observeTowerQuota, towerQuotaReaders } from './quota/index.js';
+import { resolveUsageHome } from './quota/usage-home.js';
+import { QuotaWatch, runningQuotaHarnesses, type AlarmResult } from './quota/watch.js';
+import { getOutboxMany, listHeldOutbox, QUOTA_WATCH_OUTBOX_WORKSPACE } from '../peer/store.js';
+import { outboxMessageBody } from '../peer/surfaces.js';
 import { findRetiredRoleOverride, findRetiredSettings, retiredEnvIn, retiredEnvMessage, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
@@ -215,6 +220,7 @@ process.on('unhandledRejection', (reason) => {
 
 // Graceful shutdown handler (Phase 2 - Spec 0090)
 let shutdownStarted = false;
+let quotaWatchTimer: NodeJS.Timeout | undefined;
 
 async function gracefulShutdown(signal: string): Promise<void> {
   // A signal and a shutdown request (Spec 1658) can both arrive; run once.
@@ -251,6 +257,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (sessionLogSweepInterval) clearInterval(sessionLogSweepInterval);
   if (pasteImageSweepInterval) clearInterval(pasteImageSweepInterval);
   stopAgentLiveness();
+  clearInterval(quotaWatchTimer);
+  observeTowerQuota(undefined);
   // Spec 2136: end the conversation streams and stop their record readers.
   stopConversationView();
   clearInterval(sseHeartbeatInterval);
@@ -1069,6 +1077,53 @@ async function bootSequence(): Promise<void> {
 
   // Spec 2296: notifications to the person, before the gate opens, so that their routes always have it.
   startNotifications(towerNotificationDeps({ announce: broadcastNotification, log, stuck: stuckHeldInMemory }));
+
+  // Recover only already-queued quota notices, before initTunnel resumes the peer outbox.
+  // Alarm history is still process-local; the outbox row already owns these message bytes.
+  const heldQuotaAlarms = new Map<string, string>();
+  try {
+    for (const row of listHeldOutbox(getGlobalDb())) {
+      if (row.fromWorkspacePath !== QUOTA_WATCH_OUTBOX_WORKSPACE) continue;
+      try {
+        heldQuotaAlarms.set(row.messageId, outboxMessageBody(row));
+      } catch (err) {
+        log('WARN', `Quota watch: queued alarm was unreadable (${(err as Error).message})`);
+      }
+    }
+  } catch (err) {
+    log('WARN', `Quota watch: could not recover queued alarm notices (${(err as Error).message})`);
+  }
+  const quotaWatch = new QuotaWatch({
+    now: Date.now,
+    settings: () => resolveQuotaAlarmSettings(loadMachineLayers()),
+    send: (to, body) => sendQuotaAlarm(to, body, (message) => log('WARN', message)),
+    warn: (message) => log('WARN', message),
+    settled: (ids) => {
+      const rows = getOutboxMany(getGlobalDb(), ids);
+      const results = new Map<string, Exclude<AlarmResult, { outcome: 'queued' }> | { outcome: 'dismissed' }>();
+      for (const id of ids) {
+        const row = rows.get(id);
+        if (row?.state === 'held') continue;
+        if (row?.state === 'accepted') results.set(id, { outcome: 'accepted' });
+        else if (row?.state === 'refused' || row?.state === 'expired') results.set(id, { outcome: 'refused', reason: row.lastReason ?? row.state });
+        else results.set(id, { outcome: 'dismissed' });
+      }
+      return results;
+    },
+    poll: () => {
+      const home = resolveUsageHome();
+      if (home.kind === 'off') return;
+      const terminals = getTerminalManager();
+      const running = runningQuotaHarnesses(getWorkspaceTerminals(), getMachineManagerStatus(),
+        (id) => terminals.getSession(id),
+        (scope, name) => agentLiveness.get(normalizeWorkspacePath(scope), name)?.alive === true,
+        (session, agent) => resolveProfileForSession(session, agent)?.app,
+      );
+      if (running.size > 0) towerQuotaReaders(home.paths, log).readers.poll(running);
+    },
+  }, heldQuotaAlarms);
+  observeTowerQuota((reading) => quotaWatch.reading(reading));
+  quotaWatchTimer = setInterval(() => quotaWatch.tick(), 60_000).unref();
 
   // Issue #1261: dependency wiring is complete — open the gate. Everything
   // below is maintenance or background service startup: it must not gate the

@@ -1,6 +1,6 @@
 /**
- * Spec 2093 (R7, R7f): the quota readers behind one facade. The usage read asks it on each request;
- * it answers at once with each reader's last result and starts any reader whose floor has passed.
+ * Spec 2093 (R7, R7f): the quota readers behind one facade. On demand it answers at once with
+ * each reader's last result. The watch (#2453) uses the same readers and holds with a longer floor.
  *
  * **The setting (R7f).** On each ask, before any reader starts, it reads `tower.quotaCalls` from the
  * machine config. Off (`false`): the Claude and Gemini entries are `off`, naming the setting, with no
@@ -42,28 +42,46 @@ export interface QuotaReadersParts {
 export class QuotaReaders {
   constructor(private readonly parts: QuotaReadersParts) {}
 
-  /** One entry per harness: Claude, Codex, Gemini, OpenCode. */
-  ask(): MachineHarnessQuota[] {
+  private restriction(): { state: 'off' | 'unreadable'; reason: string } | null {
     let off: { state: 'off' | 'unreadable'; reason: string } | null;
     try {
       off = this.parts.quotaCalls() ? null : { state: 'off', reason: QUOTA_OFF_REASON };
     } catch (err) {
       off = { state: 'unreadable', reason: err instanceof Error ? err.message : String(err) };
     }
-    const codex = this.parts.codex.ask();
-    const opencode: MachineHarnessQuota = { harness: 'opencode', state: 'unavailable', reason: OPENCODE_QUOTA_REASON, nextTryAt: null, accounts: [] };
     if (off !== null) {
       this.parts.claude.dropInFlight();
       this.parts.agy.dropInFlight();
+    }
+    return off;
+  }
+
+  /** One entry per harness: Claude, Codex, Gemini, OpenCode. */
+  ask(): MachineHarnessQuota[] {
+    const off = this.restriction();
+    const codex = this.parts.codex.ask();
+    const opencode: MachineHarnessQuota = { harness: 'opencode', state: 'unavailable', reason: OPENCODE_QUOTA_REASON, nextTryAt: null, accounts: [] };
+    if (off !== null) {
       const entry = (harness: MachineHarnessName): MachineHarnessQuota => ({ harness, ...off, nextTryAt: null, accounts: [] });
       return [entry('claude'), codex, entry('gemini'), opencode];
     }
     return [this.parts.claude.ask(), codex, this.parts.agy.ask(), opencode];
   }
+
+  /** #2453: the same readers and holds, with a longer floor, only for running harnesses. */
+  poll(running: ReadonlySet<MachineHarnessName>): void {
+    const off = this.restriction();
+    const minAge = 30 * 60_000 + 1;
+    if (running.has('codex')) this.parts.codex.ask(minAge);
+    if (off !== null) return;
+    if (running.has('claude')) this.parts.claude.ask(minAge);
+    if (running.has('gemini')) this.parts.agy.ask(minAge);
+  }
 }
 
 /** What Tower's readers are built from; each defaults to the machine's own. */
 export interface QuotaDeps {
+  onReading?: (reading: MachineHarnessQuota) => void;
   now?: () => number;
   /** Reads `tower.quotaCalls`; default the machine config. */
   quotaCalls?: () => boolean;
@@ -92,8 +110,10 @@ export function machineQuotaCalls(): boolean {
 export function createQuotaReaders(paths: UsagePaths, deps: QuotaDeps = {}): TowerQuota {
   const now = deps.now ?? (() => Date.now());
   const log = deps.log;
+  const onReading = deps.onReading;
   const claude = new ClaudeUsageReader({
     now,
+    onReading,
     readCredential: claudeCredentialReader(paths, deps.keychain ?? ((item) => keychainCredentialReader(item))),
     readAccountFile: optionalFileReader(paths.claudeAccountFile, "Claude Code's account file"),
     fetch: deps.fetch ?? ((url, init) => fetch(url, init)),
@@ -101,10 +121,11 @@ export function createQuotaReaders(paths: UsagePaths, deps: QuotaDeps = {}): Tow
     userAgent: `codev-tower/${codevVersion}`,
     log,
   });
-  const codex = new CodexQuotaReader({ now, codexHome: paths.codexHome, log });
+  const codex = new CodexQuotaReader({ now, codexHome: paths.codexHome, log, onReading });
   const agyBin = paths.agyBin === 'pinned-only' ? () => pinnedAgyBin() : (deps.resolveAgyBin ?? resolveAgyBin);
   const agy = new AgyQuotaReader({
     now,
+    onReading,
     agyBin,
     // With a fixture home only a pinned stub runs: none pinned is "not checked", as the harness row says.
     ...(paths.agyBin === 'pinned-only' ? { noBinReason: AGY_NOT_CHECKED_UNDER_TEST } : {}),
@@ -117,11 +138,17 @@ export function createQuotaReaders(paths: UsagePaths, deps: QuotaDeps = {}): Tow
 }
 
 let towerQuota: { key: string; quota: TowerQuota } | null = null;
+let towerObserver: QuotaDeps['onReading'];
+
+export function observeTowerQuota(observer: QuotaDeps['onReading']): void {
+  towerObserver = observer;
+}
 /** Tower's log, once a caller has given it: the readers write through this, whoever made them. */
 let towerLog: QuotaDeps['log'] | undefined;
 registerTestReset(() => {
   towerQuota = null;
   towerLog = undefined;
+  towerObserver = undefined;
 });
 
 /**
@@ -134,7 +161,16 @@ export function towerQuotaReaders(paths: UsagePaths, log?: QuotaDeps['log']): To
   if (log !== undefined) towerLog = log;
   const key = JSON.stringify(paths);
   if (towerQuota === null || towerQuota.key !== key) {
-    towerQuota = { key, quota: createQuotaReaders(paths, { log: (level, message) => towerLog?.(level, message) }) };
+    towerQuota = { key, quota: createQuotaReaders(paths, {
+      log: (level, message) => towerLog?.(level, message),
+      onReading: (reading) => {
+        try {
+          towerObserver?.(reading);
+        } catch (err) {
+          towerLog?.('WARN', `Quota watch: could not observe a reading (${(err as Error).message})`);
+        }
+      },
+    }) };
   }
   return towerQuota.quota;
 }

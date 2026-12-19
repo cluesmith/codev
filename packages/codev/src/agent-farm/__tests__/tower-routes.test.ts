@@ -16,7 +16,7 @@ import { loadMachineConfig } from '../../lib/config.js';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import Database from 'better-sqlite3';
-import { handleRequest, deliverCronMessage, RETIRED_MACHINE_ROUTES } from '../servers/tower-routes.js';
+import { handleRequest, deliverCronMessage, RETIRED_MACHINE_ROUTES, sendQuotaAlarm } from '../servers/tower-routes.js';
 import { resetHostPlatformForTests } from '../../lib/platform.js';
 import { setGitBashForTests } from '../../lib/platform/windows/git-bash-launch.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
@@ -55,6 +55,7 @@ import { submitToSession, trySubmitToSession, resetSubmissionChains, watchBypass
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
+import { QUOTA_WATCH_OUTBOX_WORKSPACE } from '../peer/store.js';
 import { setMachineManagerPresence } from '../servers/machine-manager-presence.js';
 import { stopConversationView } from '../servers/conversation/tower.js';
 import { agentStateStore } from '../servers/agent-state/store.js';
@@ -3253,6 +3254,74 @@ describe('tower-routes', () => {
   // POST /api/send — endpoint-level validation and error contract
   // ==========================================================================
 
+  describe('quota watch sends', () => {
+    it('persists unattributed mail for the Machine Manager even when it is not running', async () => {
+      const body = 'Quota watch: test alarm';
+      expect(await sendQuotaAlarm(null, body)).toEqual({ outcome: 'accepted' });
+      const rows = sendDbHolder.db.prepare('SELECT * FROM mailbox').all() as DbMailbox[];
+      expect(rows).toMatchObject([{
+        workspace_path: null, to_agent: 'manager', body, from_agent: null, status: 'held',
+        formatted_message: expect.stringContaining('### [TOWER, quota watch] ###'),
+      }]);
+    });
+
+    it('refuses a disabled Machine Manager rather than accumulating alarms it cannot read', async () => {
+      const off: MachineManagerState = {
+        state: 'off', harness: null, reason: 'disabled', readinessKnown: false,
+        address: 'manager', since: new Date().toISOString(), terminalId: null,
+      };
+      setMachineManagerPresence({ state: () => off, terminalId: () => null });
+      try {
+        expect(await sendQuotaAlarm(null, 'Quota watch: test alarm')).toEqual({ outcome: 'refused', reason: 'machine-manager-off' });
+        expect(sendDbHolder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
+      } finally {
+        setMachineManagerPresence(null);
+      }
+    });
+
+    it('uses the local routing or registry for an explicit workspace destination, or returns the refusal', async () => {
+      const to = { workspace: 'work', kind: 'architect' } as const;
+      const body = 'Quota watch: test alarm';
+      const workspacePath = '/tmp/ws';
+      mockResolveTarget.mockReturnValueOnce({ terminalId: 'term', workspacePath, agent: 'main' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'accepted' });
+      mockResolveTarget.mockReturnValue({ code: 'NOT_FOUND', message: 'no live terminal' });
+      mockResolveAgentInRegistry.mockReturnValueOnce({ kind: 'architect', workspacePath, agent: 'main' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'accepted' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'refused', reason: 'NOT_FOUND' });
+      mockResolveTarget.mockReturnValueOnce({ code: 'AMBIGUOUS', message: 'ambiguous' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'refused', reason: 'AMBIGUOUS' });
+      expect(mockResolveTarget).toHaveBeenCalledWith(to);
+      expect(mailbox.findHeldForAgent(sendDbHolder.db, workspacePath, 'main')).toHaveLength(2);
+    });
+
+    it('gives an explicit peer address to the normal sender without posing as an agent', async () => {
+      const send = vi.fn<Sender['send']>().mockResolvedValue({
+        outcome: 'held', where: 'this-tower', reason: 'queued', messageId: 'alarm', bytes: 23,
+        peer: { towerId: 'peer-id', name: 'peer' }, ahead: 1,
+      });
+      peerSenderHolder.sender = { send };
+      try {
+        const to = { tower: 'peer', workspace: 'work', kind: 'architect', name: 'main' } as const;
+        expect(await sendQuotaAlarm(to, 'Quota watch: test alarm')).toEqual({ outcome: 'queued', id: 'alarm' });
+        expect(send).toHaveBeenCalledWith(expect.objectContaining({
+          to, from: { address: null, agent: null, isBuilder: false, workspacePath: QUOTA_WATCH_OUTBOX_WORKSPACE },
+          options: { raw: false, interrupt: false, noEnter: false, delay: false },
+        }));
+      } finally {
+        peerSenderHolder.sender = null;
+      }
+    });
+
+    it.each(['workspace', 'fromWorkspace'])('does not let API callers take the private quota outbox scope via %s', async (field) => {
+      mockParseJsonBody.mockResolvedValue({ to: 'manager', message: 'fake alarm', [field]: QUOTA_WATCH_OUTBOX_WORKSPACE });
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+      expect(statusCode()).toBe(400);
+      expect(sendDbHolder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
+    });
+  });
+
   describe('POST /api/send', () => {
     it('returns 400 INVALID_PARAMS when "to" is missing', async () => {
       mockParseJsonBody.mockResolvedValue({ message: 'hello' });
@@ -3539,6 +3608,8 @@ describe('tower-routes', () => {
         await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
         expect(statusCode()).toBe(409);
         expect(JSON.parse(body())).toEqual({ error: 'STOPPED_IMPORTED', message: refusal });
+        expect(await sendQuotaAlarm({ workspace: 'work', kind: 'id', name: 'spir-9' }, 'Quota watch: test alarm'))
+          .toEqual({ outcome: 'refused', reason: 'STOPPED_IMPORTED' });
         expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(0);
       });
 
