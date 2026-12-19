@@ -38,3 +38,8 @@
 - Added the SDK tests the plan named for `iceDecisionItems` / `uniceDecisionItems` (4aeea4452).
 - `onIce` was already folded into the document `version` in thread.ts; no change needed.
 - session-manager.test.ts "spawns a shellper and returns connected client" failed porch's tests check twice: `/bin/echo` exits before the size assertion and the dead session is rightly removed. Pre-existing race, nothing in this branch touches terminal/. On the architect's choice (a), the test now runs `/bin/sleep 30`, killed by its cleanup (b7c4bbb03). Name it in the PR beside the comparer fix.
+
+## Sweep phase done (20 Dec)
+- `servers/attention/ice-due.ts`: `sweepIceDue`/`startIceDue`, every 5 s, started after reconcile beside the follow-up sweep and stopped with it. Running workspaces only; a copy awaiting cutover waits. Claim and line in one transaction; a save that throws undoes the claim and is retried on the next sweep. An item with no architect to tell comes back with no line.
+- The line goes through Tower's own tab save (`saveAttentionTabLine`, newly exported from tower-routes.ts), so it carries the owner's frame, like the routes' ice lines.
+- Tests: `attention-ice-due.test.ts` (8). Build and full tests passed porch's checks (5ecb66f71).
