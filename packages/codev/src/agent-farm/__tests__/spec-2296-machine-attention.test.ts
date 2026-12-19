@@ -207,3 +207,28 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
     expect(printed.join('\n')).not.toContain(code('z-1'));
   });
 });
+
+it('lists only follow-up metadata on the local and --tower reads; request exposure stays as it was', async () => {
+  const at = '2026-12-18T17:00:00.000Z';
+  const followup = {
+    id: 'followup.1a2b3c4d', architect: 'review', title: 'Migration check', owes: 'Send a result',
+    openedAt: at, dueAt: null, latestNewsAt: at,
+  };
+  report.workspaces[0].followups = [{ ...followup, endedAt: null, posts: [{ kind: 'news', markdown: 'THREAD_ONLY_2462', at }] }];
+  const sources = {
+    ...sourcesOver(() => report),
+    followups: (paths: readonly string[]) => new Map(paths.map((path) => [path, path === '/w/b' ? [followup] : []])),
+  };
+  tower.getPeerRead.mockImplementation(async () => ({ ok: true, result: await buildRead(sources, 'decisions', '/w/b') }));
+  for (const towerName of [undefined, 'trial-peer']) {
+    await machineDecisions({ tower: towerName, json: true });
+    expect(printed.join('\n')).not.toContain('THREAD_ONLY_2462');
+    const { workspaces: [workspace] } = JSON.parse(printed.join('\n'));
+    expect(workspace.followups).toEqual([followup]);
+    if (towerName !== undefined) expect(workspace).not.toHaveProperty('requests');
+    else expect(workspace.requests[0].qa).toEqual(REQUESTS[0].qa);
+    printed.length = 0;
+  }
+  await machineDecisions({ tower: 'trial-peer' });
+  expect(printed).toContain('    review follows up: Migration check (followup.1a2b3c4d)');
+});

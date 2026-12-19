@@ -336,16 +336,17 @@ The **pending porch gates** are the builders whose `blockedGate` is set: the hum
 Then, under "Needs a person" (Issue #2191), it lists the architects and builders at `needs-input`,
 with the words the reader writes for each one's `needsInput`.
 
-**`decisions`** (capability `read-decisions`): what waits on the owner.
+**`decisions`** (capability `read-decisions`): what waits on the owner and active architect follow-ups.
 
 | Field | From the local decisions read |
 |---|---|
 | `generatedAt` | as is |
 | `workspaces[]`: `path`, `name`, `hasFile` | the same workspaces the local read covers |
 | `workspaces[].items[]`, or null where the file is absent or unreadable: `id`, `question`, `currentRuling` (`""` means waiting), `askedAt` | `askedAt` is the stamp's instant (ISO 8601), or null; every item of the `## Open` section, as the local read gives them. `bodyMarkdown`, `options`, `qa`, `fingerprint`, `problems`, `writable`, the raw stamp, the file's path, version and `## Ruled` section are not read |
+| `workspaces[].followups[]`: `id`, `architect`, `title`, `owes`, `dueAt`, `openedAt`, `latestNewsAt` (Spec 2462) | Active only; not waiting on the owner. `dueAt` and `latestNewsAt` are null when absent. Never any posts or request threads. A Tower older than this omits `followups`; a current Tower sends an empty list if none are active. Follow-ups page after the workspace's items, by id. |
 
 **Never read**, by any read: terminal contents, transcripts, message bodies (mailbox or outbox),
-file contents other than the two decisions fields above, issue and plan titles, and any reason or
+file contents other than the decisions fields above, issue and plan titles, and any reason or
 error text Tower composed.
 
 **Bounds.** The receiving Tower cleans and bounds every value before it encodes an answer, and the
@@ -362,7 +363,8 @@ in any string by the asker.
 | `codevVersion` | 1 to 64 bytes |
 | `question` | 1 to 1 000 code points; a longer question is cut to 999 and ends in "…" |
 | `currentRuling` | 0 to 1 000 code points, cut the same way |
-| A time (`since`, `checkedAt`, `generatedAt`, `blockedSince`, `askedAt`) | An ISO 8601 UTC instant of at most 32 characters, or null where the field allows null |
+| Follow-up `title` and `owes` | Single lines of 1 to 200 and 1 to 500 code points respectively |
+| A time (`since`, `checkedAt`, `generatedAt`, `blockedSince`, `askedAt`, `dueAt`, `openedAt`, `latestNewsAt`) | An ISO 8601 UTC instant of at most 32 characters, or null where the field allows null |
 | A size, count or number (`total`, `available`, `free`, `fleetRss`, `rss`, `cpus`, `openDecisions`, `pr.number`, `unlisted`) | A JSON integer from 0 to 2^53 − 1, or null where the field allows null; `progress` 0 to 100 |
 | `load.one`, `five`, `fifteen` | A finite JSON number, 0 or more |
 | `volumes` | At most 16 per answer; `harnesses` at most 8 |

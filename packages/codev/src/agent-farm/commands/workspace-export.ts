@@ -430,10 +430,11 @@ interface Report {
 function attentionLine({ rows, history }: Pick<Report, 'rows' | 'history'>): string {
   const beforeItems = rows.keepsItems ? '' : " Its items are not among them: this Tower has not yet run on a Codev that keeps them.";
   if (history === null) return `Attention history: none.${rows.keepsItems ? '' : ' This Tower has not yet run on a Codev that keeps one.'}`;
-  const { items, requests } = attentionCounts(history);
-  const size = `${plural(items, 'item')} and ${plural(requests, 'request')}`;
+  const { items, requests, followups } = attentionCounts(history);
+  const size = `${plural(items, 'item')} and ${plural(requests, 'request')}${followups ? `, plus ${plural(followups, 'follow-up')}` : ''}`;
   if (rows.rows.attention === undefined) return `Attention history: ${size} left out, and kept on this machine (--no-attention-history).`;
-  return `Attention history: ${size}.${beforeItems} Importing this archive needs a Codev with Attention history; --no-attention-history makes one an older Codev takes.`;
+  const needs = followups ? 'follow-up support' : 'Attention history';
+  return `Attention history: ${size}.${beforeItems} Importing this archive needs a Codev with ${needs}; --no-attention-history makes one an older Codev takes.`;
 }
 
 /**

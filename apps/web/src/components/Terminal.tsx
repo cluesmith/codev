@@ -14,7 +14,7 @@ import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
 import { keepCursorLineInView } from '../lib/keyboardWindow.js';
 import { handleOsc52, nativeSelectKey, paneIsSeen } from '../lib/osc52.js';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
-import { isTerminalSizePayload, terminalWsProtocols, type TerminalSizePayload, type TerminalTakeReason } from '@cluesmith/codev-types';
+import { ATTACHMENT_TYPES, attachmentType, isTerminalSizePayload, terminalWsProtocols, type TerminalSizePayload, type TerminalTakeReason } from '@cluesmith/codev-types';
 import {
   BASE_FONT_SIZE,
   drawingFor,
@@ -188,7 +188,11 @@ interface TerminalProps {
   autoFocus?: boolean;
 }
 
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
+/**
+ * The types the Clipboard API's items may be uploaded as: the list's images and PDFs (Issue #2460). Its
+ * text types are the clipboard's text, never a file, so they are pasted as text.
+ */
+const CLIPBOARD_FILE_TYPES = ATTACHMENT_TYPES.filter(type => type.kind !== 'text').map(type => type.mime);
 
 /**
  * Try to read an image from the clipboard and upload it. Returns true if an
@@ -200,11 +204,11 @@ async function tryPasteImage(term: XTerm, uploadBase: string | undefined): Promi
   try {
     const items = await navigator.clipboard.read();
     for (const item of items) {
-      const imageType = item.types.find((t) => IMAGE_TYPES.includes(t));
+      const imageType = item.types.find((t) => CLIPBOARD_FILE_TYPES.includes(t));
       if (imageType) {
         imageFound = true;
         const blob = await item.getType(imageType);
-        term.write('\r\n\x1b[90m[Uploading image...]\x1b[0m');
+        term.write(`\r\n\x1b[90m[Uploading ${imageType.startsWith('image/') ? 'image' : 'file'}...]\x1b[0m`);
         const { path } = await uploadPasteImage(blob, undefined, uploadBase);
         term.write('\r\x1b[2K');
         term.paste(path);
@@ -239,7 +243,8 @@ async function handlePaste(term: XTerm, allowImagePaste: boolean, uploadBase: st
 
 /**
  * Handle a native paste event (e.g. from mobile long-press menu or context menu).
- * Checks clipboardData for image files, then falls back to text.
+ * Checks clipboardData for a file on the attachment list (an image, a PDF or a text file: Issue #2460),
+ * uploads the first and pastes its path; else falls back to text.
  */
 function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: boolean, uploadBase: string | undefined): void {
   // Without image paste, xterm.js handles every native paste itself, as it does text.
@@ -248,14 +253,17 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
   if (!items) return;
 
   for (const item of Array.from(items)) {
-    if (IMAGE_TYPES.includes(item.type)) {
+    if (item.kind === 'file') {
       const blob = item.getAsFile();
-      if (!blob) continue;
+      const type = blob === null ? null : attachmentType(blob);
+      if (blob === null || type === null) continue;
       event.preventDefault();
-      // The image is this handler's: xterm.js would otherwise paste the clipboard's text too.
+      // The file is this handler's: xterm.js would otherwise paste the clipboard's text too.
       event.stopPropagation();
-      term.write('\r\n\x1b[90m[Uploading image...]\x1b[0m');
-      uploadPasteImage(blob, undefined, uploadBase).then(({ path }) => {
+      term.write(`\r\n\x1b[90m[Uploading ${type.kind === 'image' ? 'image' : 'file'}...]\x1b[0m`);
+      // A document goes with its name, which Tower checks a text file by; an image as before, by its bytes.
+      const name = type.kind === 'image' ? undefined : blob.name;
+      uploadPasteImage(blob, undefined, uploadBase, name).then(({ path }) => {
         term.write('\r\x1b[2K');
         term.paste(path);
       }).catch((err: unknown) => {

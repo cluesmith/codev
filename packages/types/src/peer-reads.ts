@@ -17,7 +17,7 @@
  */
 
 import type { AgentState, NeedsInputDetail } from './agent-state.js';
-import type { DecisionKind } from './api.js';
+import { FOLLOWUP_OWES_MAX, FOLLOWUP_TITLE_MAX, type DecisionKind, type FollowupSummary } from './api.js';
 import type { MachineManagerStateName } from './machine-manager.js';
 import type { MachineHarnessQuota } from './machine-reads.js';
 import type { MachineHarnessName } from './machine-status.js';
@@ -251,11 +251,16 @@ export interface PeerDecisionsWorkspace {
    * than send an empty list. Absent from a Tower older than #2449.
    */
   ownWords?: PeerOwnWords[];
+  /** Spec 2462: active architect commitments, without posts. Absent from an older Tower. */
+  followups?: PeerDecisionFollowup[];
   /** Set on a workspace a page continues from the page before. */
   continued?: boolean;
   /** Set when the file changed between pages and its items start again from the first. */
   restarted?: boolean;
 }
+
+/** The wire has only fixed metadata; the local dashboard has a distinct thread-bearing type. */
+export type PeerDecisionFollowup = FollowupSummary;
 
 /**
  * Issue #2449: one answer the owner gave on the Attention page with words of their own: a listed word
@@ -410,6 +415,9 @@ export type PeerReadStringKind =
   | 'instant'
   | 'screen'
   | 'impact'
+  | 'followup-id'
+  | 'followup-title'
+  | 'followup-owes'
   | 'quota-label'
   | 'account-key';
 
@@ -426,6 +434,9 @@ export const PEER_READ_STRING_BOUNDS: Readonly<Record<PeerReadStringKind, { unit
   instant: { unit: 'characters', min: 1, max: 32 },
   screen: { unit: 'bytes', min: 1, max: 64 },
   impact: { unit: 'code-points', min: 1, max: 500 },
+  'followup-id': { unit: 'characters', min: 17, max: 17 },
+  'followup-title': { unit: 'code-points', min: 1, max: FOLLOWUP_TITLE_MAX },
+  'followup-owes': { unit: 'code-points', min: 1, max: FOLLOWUP_OWES_MAX },
   'quota-label': { unit: 'bytes', min: 1, max: 48 },
   'account-key': { unit: 'bytes', min: 16, max: 16 },
 };
@@ -732,6 +743,22 @@ export const PEER_READ_RULES = {
                   word: { kind: 'string', string: 'ruling', nullable: true },
                   words: { kind: 'string', string: 'ruling' },
                   answeredAt: instant,
+                },
+              },
+            },
+            followups: {
+              kind: 'list',
+              optional: true,
+              of: {
+                kind: 'object',
+                fields: {
+                  id: { kind: 'string', string: 'followup-id' },
+                  architect: name,
+                  title: { kind: 'string', string: 'followup-title' },
+                  owes: { kind: 'string', string: 'followup-owes' },
+                  dueAt: instantOrNull,
+                  openedAt: instant,
+                  latestNewsAt: instantOrNull,
                 },
               },
             },

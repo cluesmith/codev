@@ -55,7 +55,7 @@ const ws = () => `/workspace/${encodeWorkspacePath(workspace)}`;
 const routes: Array<[string, () => string, number, number, Record<string, unknown>]> = [
   ['send (parseJsonBody, 1 MiB)', () => '/api/send', 2 * MiB, 413, { error: 'Request body too large: at most 1048576 bytes here.' }],
   ['agent-lifecycle (readBody, 8 KiB)', () => '/api/agent-lifecycle', 64 * KiB, 413, { error: 'BODY_TOO_LARGE' }],
-  ['paste-image (10 MiB)', () => `${ws()}/api/paste-image`, 12 * MiB, 413, { error: 'Image too large (max 10 MB)' }],
+  ['paste-image (10 MiB)', () => `${ws()}/api/paste-image`, 12 * MiB, 413, { error: 'File too large (max 10 MB)' }],
   ['decisions rule (parseJsonBody, 256 KiB, its own refusal)', () => `${ws()}/api/decisions/rule`, 768 * KiB, 400,
     { ok: false, code: 'invalid-request', message: 'The request body could not be read: Request body too large.' }],
   ['peer grants (parseJsonBody, 64 KiB, peer handler)', () => '/api/peer/grants', 256 * KiB, 413, { error: 'BODY_TOO_LARGE', message: 'A request body here is at most 65536 bytes.' }],

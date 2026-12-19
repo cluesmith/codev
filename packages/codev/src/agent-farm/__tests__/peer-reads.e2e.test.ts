@@ -9,7 +9,7 @@
  * names a project. Sentinels are planted wherever this scratch Tower can hold text a read must not
  * carry: the builder's terminal output, a Claude Code transcript under the scratch HOME, a held
  * message's body in the mailbox, a held remote message's body in the outbox, a decision's body,
- * options and ruled section, and the builder's project title and plan phase titles in its
+ * options and ruled section, a follow-up's news, and the builder's project title and plan phase titles in its
  * `status.yaml`. What is proven:
  *
  * - each read is answered with exactly section 6's keys, and no answer's bytes hold a sentinel;
@@ -56,7 +56,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PEER_MAX_ANSWER_BYTES, type PeerReadName } from '@cluesmith/codev-types';
+import { PEER_MAX_ANSWER_BYTES, type DecisionsAnswerResponse, type FollowupSummary, type PeerReadName } from '@cluesmith/codev-types';
 import { encodeQueryPayload, type ReadQuery } from '../peer/contract.js';
 import { READ_BUSY_RETRY_AFTER_SEC } from '../peer/discovery.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
@@ -78,8 +78,8 @@ const BUILDER = 'builder-spir-1940';
 /**
  * A `decisions` read of this Tower as another Tower's read of it shows it: on its own Tower it adds the owner's
  * requests, the stuck terminals and each item's code (Spec 2296), and each file's problems (Issue #2437), and a read
- * of another Tower keeps Spec 2125's fields, unchanged. These are left out by name, so that any other difference
- * still fails.
+ * of another Tower keeps the documented peer fields (including the same follow-up summaries as the local CLI).
+ * The local-only fields are left out by name, so that any other difference still fails.
  */
 function asReadFromAnotherTower(read: Record<string, unknown>): Record<string, unknown> {
   const workspaces = read.workspaces as Array<Record<string, unknown> & { items: Array<Record<string, unknown>> | null }>;
@@ -123,6 +123,7 @@ const PLANTED = {
   decisionBody: s('decision-body'),
   decisionOption: s('decision-option'),
   ruled: s('ruled-section'),
+  followupNews: s('followup-news'),
   issueTitle: s('project-title'),
   planPhaseTitle: s('plan-phase-title'),
 };
@@ -134,6 +135,7 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
   let wsA: string;
   let wsB: string;
   let worktree: string;
+  let followup: FollowupSummary;
   /**
    * Where devvm's workspaces live: not under a temp directory, which the machine reads leave out
    * (on Linux the system's is /tmp), so devvm lists them as a real machine lists its workspaces.
@@ -264,6 +266,27 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
         `## Ruled\n\n- **old-1** · ruled \`approve\` · ${PLANTED.ruled}\n`,
     );
 
+    // The receiving Tower stores the post locally; only the seven summary fields should cross.
+    const route = `/workspace/${encodeWorkspacePath(wsB)}/api/decisions`;
+    const from = 'local';
+    const title = 'Check the migration';
+    const owes = 'Tell the owner whether the migration completed';
+    const due = '2099-01-01T12:00:00.000Z';
+    const opened = await b.json<{ ok: boolean; id: string }>('POST', `${route}/followups`, { from, title, owes, due });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    expect(opened.body).toEqual({ ok: true, id: expect.stringMatching(/^followup\.[0-9a-f]{8}$/) });
+    const { id } = opened.body;
+    const news = await b.json<DecisionsAnswerResponse>('POST', `${route}/answer`, { from, id, answer: PLANTED.followupNews });
+    expect(news.status, JSON.stringify(news.body)).toBe(200);
+    if (!news.body.ok || !('thread' in news.body) || !news.body.thread.followup) {
+      throw new Error('The local answer did not return the follow-up thread.');
+    }
+    const { openedAt, latestNewsAt, posts } = news.body.thread.followup;
+    expect(Date.parse(openedAt)).not.toBeNaN();
+    expect(posts).toEqual([{ kind: 'news', markdown: PLANTED.followupNews, at: expect.any(String) }]);
+    expect(latestNewsAt).toBe(posts[0].at);
+    followup = { id, architect: from, title, owes, dueAt: due, openedAt, latestNewsAt };
+
     for (const tower of [a, b]) {
       const on = await tower.json('PUT', '/api/peer/switch', { state: 'on', humanApproved: true });
       expect(on.status, JSON.stringify(on.body)).toBe(200);
@@ -319,7 +342,7 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
       console.log(`[measure] the ${read} read: ${elapsedMs} ms from the stand-in's forward to devvm's answer, ${workspaces} workspace(s), ${bytes.length} bytes`);
     }
 
-    // What the answers do carry: devvm's agents, its builder's porch state, its open item.
+    // What the answers do carry: devvm's agents, its builder's porch state, its open item and its follow-up summary.
     const agents = answers.agents?.agents as { workspaces: Array<Record<string, unknown>> };
     const codev = agents.workspaces.find((w) => w.path === wsB) as { architects: Array<{ name: string }>; builders: Array<Record<string, unknown>> };
     expect(codev.architects.map((x) => x.name)).toEqual(['main', 'local']);
@@ -337,6 +360,7 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
       hasFile: true,
       // Issue #2449: the owner has answered nothing on the Attention page yet.
       ownWords: [],
+      followups: [followup],
       // Issue #2435: its kind, recommended word and Impact as plain text; never its Context.
       items: [
         {

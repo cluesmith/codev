@@ -5,6 +5,7 @@
  */
 
 import { createContext, useContext } from 'react';
+import { splitAttached, uploadShownName } from '@cluesmith/codev-types';
 import { closedLine } from '../model/defaults.js';
 import { hiddenRunText } from '../model/items.js';
 import { ProgramContext } from '../program.js';
@@ -20,6 +21,7 @@ import type {
   TimeLineRow,
 } from '../model/items.js';
 import { receivedMessageLine } from '../model/messages.js';
+import { LineFiles } from '../input/boxPrompts.js';
 import { ClippedText, Foldable } from '../Foldable.js';
 import { IMAGE_TEXT, TerminalNote, WITHHELD_TEXT } from '../OpenTerminal.js';
 import { fullTime } from '../time.js';
@@ -86,12 +88,15 @@ export function TerminalOnlyView({ item }: { item: TerminalOnlyItem }) {
 }
 
 export function QueuedView({ item }: { item: QueuedItem }) {
+  // A line's documents (Issue #2460) are drawn by name, as in a prompt, never as Tower's paths.
+  const written = item.message ? { text: '', documents: [] } : splitAttached(item.content);
   const text = item.message
     ? item.parts.map(part => (part.type === 'message' ? receivedMessageLine(part.message) : part.text)).join('; ')
-    : item.content;
+    : written.text;
   return (
     <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look={item.message ? 'message' : 'prompt'} label="Queued line">
       <p className="cv-queued"><span className="cv-line-label">Queued</span> <span className="cv-plain">{text}</span></p>
+      {written.documents.length > 0 && <LineFiles files={written.documents.map(file => ({ name: uploadShownName(file), size: null }))} />}
     </Frame>
   );
 }

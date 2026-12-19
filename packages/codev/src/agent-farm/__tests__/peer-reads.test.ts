@@ -30,6 +30,7 @@ import {
   PEER_READ_RULES,
   type MachineAgentsReport,
   type MachineDecisionsReport,
+  type PeerDecisionFollowup,
   type PeerReadName,
   type PeerReadPage,
   type PeerReadResult,
@@ -132,7 +133,13 @@ describe('the allowlist and the projections have exactly section 6 keys', () => 
     const results = {
       machine: projectMachine(machineStatus()),
       agents: projectAgents(agentsReport(), null, stuckByWorkspace()),
-      decisions: projectDecisions(decisionsReport(), null, attentionLogByWorkspace()),
+      decisions: projectDecisions(decisionsReport(), null, attentionLogByWorkspace(), new Map([
+        ['/w/a', []],
+        ['/w/b', [{
+          id: 'followup.00000001', architect: 'review', title: 'Migration check', owes: 'Send a result',
+          dueAt: SINCE, openedAt: SINCE, latestNewsAt: SINCE,
+        }]],
+      ])),
       quota: projectQuota(SINCE, quotaReadings()),
     };
     for (const read of ['machine', 'agents', 'decisions', 'quota'] as const) {
@@ -913,6 +920,42 @@ describe('pages', () => {
   }
 
   const LARGE = sourcesOf({ machine: () => largeMachineStatus(150), agents: () => largeAgentsReport(100, 3, true), decisions: () => largeDecisionsReport(120) });
+
+  it('pages active follow-up metadata after items and resumes by id if a follow-up ended, without restarting items', async () => {
+    const at = new Date(NOW).toISOString();
+    const followups = Array.from({ length: 130 }, (_, index): PeerDecisionFollowup => ({
+      id: `followup.${index.toString(16).padStart(8, '0')}`, architect: 'review',
+      title: '📌'.repeat(200), owes: '📝'.repeat(500), dueAt: at, openedAt: at, latestNewsAt: null,
+    }));
+    const report = largeDecisionsReport(40);
+    report.workspaces[0].followups = [{
+      ...followups[0], endedAt: null, posts: [{ kind: 'news', markdown: 'THREAD_ONLY_2462', at }],
+    }];
+    const projectionOf = (entries: readonly PeerDecisionFollowup[], current = report) => buildProjection({
+      ...sourcesOf({ decisions: () => current }),
+      followups: (paths) => new Map(paths.map((path) => [path, path === '/w/b' ? entries : []])),
+    }, 'decisions', null);
+    const projection = await projectionOf([...followups].reverse());
+    const pages = pagesOf(() => projection);
+    expect(pages.length).toBeGreaterThan(3);
+    expect(pages.every(({ bytes }) => bytes <= PEER_MAX_ANSWER_BYTES)).toBe(true);
+    expect(joined('decisions', pages)).toEqual(projection.result);
+    expect(JSON.stringify(pages)).not.toContain('THREAD_ONLY_2462');
+    const sent = pages.find(({ page }) => page.next !== null && (objectOf(page).workspaces.find((ws) => ws.path === '/w/b')?.followups as unknown[] | undefined)?.length);
+    expect(sent).toBeDefined();
+    const cursor = openCursor(sent!.page.next!, { read: 'decisions', workspace: null, key: KEY, now: NOW, asker: ASKER });
+    expect(cursor).toMatchObject({ ok: true, position: { inner: { kind: 'followup' } } });
+    if (!cursor.ok) throw new Error(cursor.detail);
+    const last = (objectOf(sent!.page).workspaces.find((ws) => ws.path === '/w/b')!.followups as PeerDecisionFollowup[]).at(-1)!;
+    const changed = await projectionOf(followups.filter(({ id }) => id !== last.id), largeDecisionsReport(40, 'edited'));
+    const { page } = pageRead(changed, { workspace: null, position: cursor.position, key: KEY, now: NOW, asker: ASKER });
+    const resumed = objectOf(page).workspaces.find((ws) => ws.path === '/w/b')!;
+    expect(resumed.items).toEqual([]);
+    expect(resumed.continued).toBe(true);
+    expect(resumed.restarted).toBeUndefined();
+    const first = (resumed.followups as PeerDecisionFollowup[])[0];
+    expect(first).toEqual(followups[followups.indexOf(followups.find(({ id }) => id === last.id)!) + 1]);
+  });
 
   for (const read of ['machine', 'agents', 'decisions'] as const) {
     it(`the ${read} read past one answer arrives in pages under the cap, which join to the read whole`, async () => {

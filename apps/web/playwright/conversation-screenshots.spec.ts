@@ -5,13 +5,14 @@ import { busySession } from './conversation/alsoShow.scenarios.js';
 import { firstVisit, hiddenRuns, rowsOf, toggleOf } from './conversation/checks.js';
 import { DESKTOP, PHONE, type Viewport } from './conversation/driver.js';
 import { FixtureDriver, FixtureInputDriver } from './conversation/fixture-driver.js';
-import { HEIC, SQUARE, TRIANGLE } from './conversation/imageFiles.js';
+import { HEIC, LETTER, NOTES, PAPER, SQUARE, TRIANGLE } from './conversation/imageFiles.js';
 import { bashSession } from './conversation/items.scenarios.js';
 
 /**
  * Issue #2258: a busy agent's conversation at phone and desktop width, against the stub Tower: with every
  * "Also show" box ticked, with the defaults (a first visit), with View options open, and with a hidden run
- * opened in place; and Issue #2335's Bash calls, with and without a description, closed and then opened.
+ * opened in place; Issue #2335's Bash calls, with and without a description, closed and then opened; and
+ * Issue #2460's documents in the box and in the prompt sent.
  * Written only with `CONVERSATION_SCREENSHOTS=<dir>`; skipped otherwise. Invented text.
  */
 const dir = process.env.CONVERSATION_SCREENSHOTS;
@@ -100,6 +101,44 @@ for (const viewport of [PHONE, DESKTOP]) {
       ]);
       await expect(row).not.toHaveAttribute('data-item-id', /^sent:/);
       await shot(driver, viewport, 'recorded');
+    } finally {
+      await driver.close();
+    }
+  });
+}
+
+/**
+ * Issue #2460: a PDF and a text file beside an image in the box, a Word file refused, phone width first; then
+ * the line as sent and as recorded. Written the same way.
+ */
+for (const viewport of [PHONE, DESKTOP]) {
+  test(`Issue #2460: screenshots of documents in the box and in the prompt sent (${viewport.name})`, async ({ browser }) => {
+    test.skip(dir === undefined || dir === '', 'CONVERSATION_SCREENSHOTS=<dir> writes them');
+    const driver = await FixtureInputDriver.create(browser, viewport);
+    try {
+      resetFixtures();
+      await driver.open([
+        prompt('The quarterly numbers look wrong to me.'),
+        assistant('m1', [text('I can check them. Which report, and where do the numbers come from?')]),
+      ]);
+      await driver.setState({ activity: 'idle', since: Date.now(), turnStart: null, needsInput: null });
+      await driver.box.fill('This report, from these notes and this chart');
+      await driver.attach([PAPER, NOTES, SQUARE, LETTER]);
+      await expect(driver.view.locator('.cv-attachment[data-state="ready"]')).toHaveCount(3);
+      await shot(driver, viewport, 'issue-2460-attached');
+
+      await driver.sendButton.click();
+      const row = driver.view.locator('.cv-list > article', { hasText: 'This report, from these notes and this chart' });
+      await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
+      await shot(driver, viewport, 'issue-2460-sent');
+      const [line] = await driver.sentAttachments();
+      const documents = line!.filter(file => !file.endsWith('.png'));
+      await driver.append([
+        user([text(`[Image #1] This report, from these notes and this chart\n${documents.map(file => `Attached: ${file}`).join('\n')}`), image], { origin: { kind: 'human' } }),
+        assistant('m2', [text('Thank you. Page 2 of the report adds the March figures twice; the notes have them once.')]),
+      ]);
+      await expect(row).not.toHaveAttribute('data-item-id', /^sent:/);
+      await shot(driver, viewport, 'issue-2460-recorded');
     } finally {
       await driver.close();
     }

@@ -23,6 +23,7 @@ import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decision
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { recordAnswer, recordQuestion, recordRequest, recordRequestDone, recordRequestTracked } from '../db/attention-thread.js';
+import { openFollowup } from '../db/attention-followups.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import {
   readMachineDecisions,
@@ -149,6 +150,28 @@ describe('Spec 2045 — the machine decisions read', () => {
       expect(forPage.workspaces[0].open!.items[0].questionTo).toBe('main');
       expect(plain).toEqual(before);
       expect(await readMachineDecisions(read)).toEqual(before);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('carries a full follow-up thread only on the local page report, independently of the request buckets', async () => {
+    const ws = workspace('a', true, null);
+    const db = new Database(':memory:');
+    try {
+      db.exec(GLOBAL_SCHEMA);
+      const id = openFollowup(db, {
+        workspacePath: ws.workspacePath, architect: 'main', title: 'Migration check',
+        owes: 'An update', dueAt: null, firstText: 'Local thread text',
+      });
+      const plain = await readMachineDecisions(sources([ws]));
+      const page = withMachineThreads(plain, (workspacePath) => ({ db, workspacePath, architects: () => ['main'], workspaceName: () => 'a' }));
+      expect(plain.workspaces[0].followups).toBeUndefined();
+      expect(page.workspaces[0]).toMatchObject({
+        open: null, requests: { open: [], tracked: [] },
+        followups: [{ id, posts: [{ markdown: 'Local thread text' }] }],
+      });
+      expect(page.workspaces[0].requests?.followups).toBeUndefined();
     } finally {
       db.close();
     }

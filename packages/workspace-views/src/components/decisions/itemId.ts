@@ -18,3 +18,10 @@ export const REQUEST_ID_PREFIX = 'request.';
 export function isRequestId(id: string): boolean {
   return id.startsWith(REQUEST_ID_PREFIX);
 }
+
+/** Spec 2462: equal to codev-types' prefix; the views have no runtime types dependency. */
+export const FOLLOWUP_ID_PREFIX = 'followup.';
+
+export function isFollowupId(id: string): boolean {
+  return id.startsWith(FOLLOWUP_ID_PREFIX);
+}

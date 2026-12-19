@@ -1,0 +1,55 @@
+id: '2462'
+title: attention-an-architect-can-ope
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: durable-followups
+    title: Store and keep follow-up threads and notices
+    status: complete
+  - id: attention-commands
+    title: Open, update, read, and end follow-ups over the workspace API and CLI
+    status: complete
+  - id: peer-and-tracking
+    title: Show follow-ups in both Tracking views and the bounded machine read
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-18T18:43:59.665Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2467
+    approved_at: '2026-12-19T12:05:12.154Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-18T16:47:42.574Z'
+updated_at: '2026-12-19T12:06:00.025Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-18T17:03:51.847Z'
+    skipped_at: '2026-12-18T17:04:55.926Z'
+    skip_reason: harness codex has no in-session clear
+  - boundary: plan-phase:attention-commands
+    offered_at: '2026-12-18T17:42:27.012Z'
+    skipped_at: '2026-12-18T17:42:38.295Z'
+    skip_reason: harness codex has no in-session clear
+  - boundary: plan-phase:peer-and-tracking
+    offered_at: '2026-12-18T17:59:44.002Z'
+    skipped_at: '2026-12-18T17:59:49.701Z'
+    skip_reason: harness codex has no in-session clear
+  - boundary: enter:review
+    offered_at: '2026-12-18T18:31:52.801Z'
+    skipped_at: '2026-12-18T18:31:59.834Z'
+    skip_reason: harness codex has no in-session clear
+pr_history:
+  - phase: review
+    pr_number: 2467
+    branch: builder/aspir-2462
+    created_at: '2026-12-18T18:34:12.593Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

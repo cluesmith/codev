@@ -1053,7 +1053,7 @@ filled one by one from Tower's own records:
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
 | `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, the builder's own estimate when it has said one, the gate it waits at and since when, its spawner, its PR number). `--json` carries the figure as `estimate`, null when unset; the computed `progress` stays there for older Towers and is not printed. The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words`. Then, under "Stuck" (shown only when an agent is: a Tower older than this sends none, so no section does not mean nothing is stuck there), the agents Tower lists as stuck, with the cause (one of `screen`, `asks`, `no-input-box`, `messages-held`, worded by the reader) and since when; `--json` carries each as `stuck: { cause, since }`, absent while the agent is not stuck and from a Tower older than this | `read` |
-| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting), when it was asked, its kind, the recommended word (on a decision or operational item; else null) and its Impact line as plain text (null without one). The recommended word and the Impact line are printed under each item, and `--json` carries `kind`, `recommended` and `impact`; from a Tower older than these, they are absent and nothing is shown for them. Each item also says when Tower first saw it waiting, from its own record, never the item's stamp (`firstSeenAt`; null where it has none). Under each workspace come your recent answers on the Attention page that carry your own words, a word with a note or a note alone, newest first, at most 3 and none older than 7 days (`ownWords`: `id`, `question`, `word` or null, `words`, `answeredAt`); a word alone is not one, nor a question you asked an agent or an agent's answer. Nothing else of an item's body: no Context, links, questions or answers. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, each one's code, and each Decisions file's problems, one line each, such as items written outside `## Open` that are not shown (the read between Towers carries no file problems) | `read-decisions` |
+| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting), when it was asked, its kind, the recommended word (on a decision or operational item; else null) and its Impact line as plain text (null without one). The recommended word and the Impact line are printed under each item, and `--json` carries `kind`, `recommended` and `impact`; from a Tower older than these, they are absent and nothing is shown for them. Each item also says when Tower first saw it waiting, from its own record, never the item's stamp (`firstSeenAt`; null where it has none). Under each workspace come your recent answers on the Attention page that carry your own words, a word with a note or a note alone, newest first, at most 3 and none older than 7 days (`ownWords`: `id`, `question`, `word` or null, `words`, `answeredAt`); a word alone is not one, nor a question you asked an agent or an agent's answer. Nothing else of an item's body: no Context, links, questions or answers. Both local and peer reads carry active architect follow-ups separately from the waiting count (`workspaces[].followups[]`: `id`, `architect`, `title`, `owes`, `dueAt`, `openedAt`, `latestNewsAt`), never their posts. An older Tower can omit the list. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, each one's code, and each Decisions file's problems, one line each, such as items written outside `## Open` that are not shown (the read between Towers carries no file problems) | `read-decisions` |
 | `afx machine quota` | Each harness's quota shares, as Tower's quota readers last found them: per harness its reader's state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`, `unreadable`, `off`) and `nextTryAt`; per account Tower holds a reading for, current first, its `accountKey`, `current`, `asOf`, and its groups and windows (`label`, `usedPercent`, `resetsAt`). The `accountKey` is 16 hex digits, the start of a SHA-256 of the provider's own account id (Claude's `accountUuid`, Codex's account id): the same on every machine signed in to that account, and naming none; null for Gemini, whose answer names no account. Never an account's address or plan, and never a reader's reason. Machine-wide (no `--workspace`) and always one answer. Asking lets a reading that is due start, within each reader's own spacing and back-off; it never waits on a provider, so asking often gives the same `asOf` back | `read` |
 
 Never read, by any of them: terminal contents, transcripts, message bodies, file contents other
@@ -2159,7 +2159,43 @@ List every request the owner tracks, in every running workspace, with its thread
 afx attention tracked
 ```
 
-Prints, under each workspace's address name (its path when it has none), each tracked request the owner has not ended, oldest first by when it was started: its id, its title, when it was last tracked, whether it is set aside or was answered since and is back on the owner's open list, and its questions and answers as [`afx attention show`](#afx-attention-show) prints them. With none, it prints `No tracked requests.` Read-only, from any terminal and any directory, the Machine Manager's included: it reads Tower each time, so it is the list to trust over any copy. Stopped workspaces are not read, and its last line says so. It covers this Tower only.
+Prints, under each workspace's address name (its path when it has none), each tracked request the owner has not ended, oldest first by when it was started: its id, its title, when it was last tracked, whether it is set aside or was answered since and is back on the owner's open list, and its questions and answers as [`afx attention show`](#afx-attention-show) prints them. It also prints active follow-ups and their posts. With neither, it prints `No tracked requests or follow-ups.` Read-only, from any terminal and any directory, the Machine Manager's included: it reads Tower each time, so it is the list to trust over any copy. Stopped workspaces are not read, and its last line says so. It covers this Tower only.
+
+---
+
+### afx attention follow and done
+
+Open and end a tracked follow-up of your own (Spec 2462).
+
+```bash
+afx attention follow --title "<title>" --owes "<what, and to whom>" [--due <time>] [--file <first text>]
+afx attention answer <followup-id> --file <file>
+afx attention done <followup-id>
+```
+
+`follow` prints the new id, `followup.` and eight lowercase hex characters. Only a registered
+workspace architect can open one; builder, plain shell and Machine Manager terminals are refused.
+Items cannot use this prefix (lint reports it). The title and obligation are required.
+`--due` is a date and time with a zone, e.g. `2026-12-18T17:00:00Z`; `--file` optionally supplies
+the first news. End and reopen to revise the commitment.
+
+The existing Attention Tracking list shows the architect's name, “follows up,” the title, what is
+owed, the due time (marked overdue when past), and latest news. The thread takes owner replies
+through the same inbox path as a request, to the opener. Post news with `answer` using only the id
+and file, not a question number; later news is added, not substituted. A follow-up has no word
+line or kind, never enters the owner's open list or counts, and is not a way to ask the owner for
+a word: use an item for that. The Machine Manager is not told about a follow-up.
+
+`done` is for the opener; the owner's Done on the page also ends it and queues one
+`DONE <followup-id>` line to the opener. When due, Tower queues one `DUE <followup-id>: <title>`
+line through the inbox, including after a restart. No reminder is queued for a follow-up that has
+already ended. For a stopped workspace or unregistered opener, enqueue waits until both return.
+
+`afx attention requests` and `afx attention tracked` list active follow-ups, `afx attention show`
+prints their threads (including after Done), and `afx attention history` lists ended ones.
+`afx machine attention`, local or with `--tower`, lists active follow-ups under
+`workspaces[].followups[]` with only `id`, `architect`, `title`, `owes`, `dueAt`, `openedAt` and
+`latestNewsAt`, never any posts. The request reads do not change.
 
 ---
 

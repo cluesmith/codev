@@ -6,7 +6,7 @@
  * reads is checked, and nothing it does not.
  */
 
-import type { MachineAgentsReport, MachineDecisionsReport, MachineStatus, MachineUsageReport } from '@cluesmith/codev-types';
+import type { DecisionFollowup, MachineAgentsReport, MachineDecisionsReport, MachineStatus, MachineUsageReport } from '@cluesmith/codev-types';
 
 type Check = (value: unknown) => boolean;
 
@@ -122,6 +122,15 @@ const isDecisionItem = shape({
 });
 
 const isDecisionRequest = shape({ id: isString, qa: arrayOf(isQaEntry), waitingOn: oneOf('owner', 'architect'), trackedAt: optional(isString) });
+const isFollowup = shape({
+  id: isString, architect: isString, title: isString, owes: isString,
+  dueAt: nullOr(isTime), openedAt: isTime, latestNewsAt: nullOr(isTime), endedAt: nullOr(isTime),
+  posts: arrayOf(shape({ kind: oneOf('news', 'reply'), markdown: isString, at: isTime })),
+});
+
+export function isDecisionFollowupList(value: unknown): value is DecisionFollowup[] {
+  return arrayOf(isFollowup)(value);
+}
 
 /**
  * Spec 2269: a workspace's requests to its `main`; absent from an older Tower's read and another
@@ -132,6 +141,7 @@ const isDecisionRequests = shape({
   workspaceName: isString,
   open: arrayOf(isDecisionRequest),
   tracked: optional(arrayOf(isDecisionRequest)),
+  followups: optional(isDecisionFollowupList),
 });
 
 /** Spec 2294: a stuck terminal. Its kind and cause are any text, so that one added later does not refuse the read. */
@@ -164,6 +174,7 @@ const isDecisionsWorkspace = shape({
   })),
   reason: nullOr(isString),
   requests: optional(isDecisionRequests),
+  followups: optional(isDecisionFollowupList),
   // Absent from a Tower older than the stuck terminals.
   stuck: optional(arrayOf(isStuckTerminal)),
   // Issue #2403: `true` or absent (a Tower older than it).

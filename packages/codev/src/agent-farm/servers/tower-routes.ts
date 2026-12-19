@@ -106,9 +106,12 @@ import {
   handleRequestsGet,
   handleRequestsPost,
   handleRequestsTrack,
+  handleFollowupOpen,
+  handleFollowupDone,
   type DecisionsRouteKind,
 } from './decisions/routes.js';
 import type { ThreadPorts } from './decisions/thread.js';
+import { activeFollowupSummaries } from '../db/attention-followups.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -363,6 +366,11 @@ export function towerPeerReadSources(shellperSocketDir: () => string | null, log
     // Issue #2452: the readers the usage read asks, asked the same way: a reading starts only when due.
     quota: async () => ({ generatedAt: new Date().toISOString(), quota: askTowerQuota(log) }),
     attentionLog: (workspacePaths, since) => towerPeerAttention(workspacePaths, since),
+    followups: (workspacePaths) => {
+      const db = getGlobalDb();
+      return db.transaction(() => new Map(workspacePaths.map((path) =>
+        [path, activeFollowupSummaries(db, normalizeWorkspacePath(path))] as const)))();
+    },
     workspaceNamed: (name) => resolveRemoteWorkspace(name),
   };
 }
@@ -485,7 +493,7 @@ const ROUTES: Record<string, RouteEntry> = {
   // machine shells, the Attention view), the workspace route's own handler. Behind the key like every
   // non-public route, and not tunnel-blocked: through Codev Cloud it works, as the workspace route does.
   // Another Tower reaches this machine only at the peer entry point, never here.
-  'POST /api/paste-image': (req, res, _url, ctx) => handlePasteImageUpload(req, res, ctx.log),
+  'POST /api/paste-image': (req, res, url, ctx) => handlePasteImageUpload(req, res, ctx.log, url),
   // Issue #2126: the same routes under their names before 4.0.1, refused as renamed.
   ...Object.fromEntries(RETIRED_MACHINE_ROUTES.map(([retired, current]): [string, RouteEntry] => [
     retired,
@@ -4543,11 +4551,13 @@ function serveDashboardIndex(dashboardPath: string, res: http.ServerResponse): b
 /**
  * `POST /api/paste-image`, under a workspace's base and at the root (Issue #2395: Tower's own page, where
  * the Machine Manager's conversation and terminal, machine shells and the Attention view upload). One
- * handler, so both answer alike: only PNG, JPEG, GIF and WebP, at most `PASTE_IMAGE_MAX_BYTES`, kept
- * owner-only in Tower's own state folder for a day (Spec 2337 R1); the path is the answer. Nothing about
- * it is a workspace's.
+ * handler, so both answer alike: only what `ATTACHMENT_TYPES` lists, by Tower's own check (Issue #2460),
+ * at most `PASTE_IMAGE_MAX_BYTES`, kept owner-only in Tower's own state folder for a day (Spec 2337 R1);
+ * the path is the answer. `?name=` is the file's own name, which a text file needs and a document is kept
+ * under, made safe. Nothing about it is a workspace's.
  */
-function handlePasteImageUpload(req: http.IncomingMessage, res: http.ServerResponse, log: RouteContext['log']): void {
+function handlePasteImageUpload(req: http.IncomingMessage, res: http.ServerResponse, log: RouteContext['log'], url: URL): void {
+  const name = url.searchParams.get('name');
   // One limit for Tower, the SDK and the page, which refuse an over-limit image before sending (#2161).
   const MAX_IMAGE_SIZE = PASTE_IMAGE_MAX_BYTES;
   let size = 0;
@@ -4558,7 +4568,7 @@ function handlePasteImageUpload(req: http.IncomingMessage, res: http.ServerRespo
     size += chunk.length;
     if (size > MAX_IMAGE_SIZE) {
       aborted = true;
-      refuseOversizedBody(req, res, { error: `Image too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
+      refuseOversizedBody(req, res, { error: `File too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
       return;
     }
     chunks.push(chunk);
@@ -4567,7 +4577,7 @@ function handlePasteImageUpload(req: http.IncomingMessage, res: http.ServerRespo
   req.on('end', () => {
     if (aborted) return;
     try {
-      const written = writePasteImage(Buffer.concat(chunks));
+      const written = writePasteImage(Buffer.concat(chunks), undefined, undefined, name);
       if (!written.ok) {
         if (written.status === 500) log('ERROR', `paste-image: ${written.error}`);
         res.writeHead(written.status, { 'Content-Type': 'application/json' });
@@ -4605,6 +4615,8 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'POST decisions/requests': 'request',
   'POST decisions/requests/done': 'done',
   'POST decisions/requests/track': 'track',
+  'POST decisions/followups': 'follow',
+  'POST decisions/followups/done': 'follow-done',
 };
 
 async function handleWorkspaceRoutes(
@@ -4870,6 +4882,12 @@ async function handleWorkspaceRoutes(
     if (req.method === 'POST' && apiPath === 'decisions/requests/track') {
       return handleRequestsTrack(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
     }
+    if (req.method === 'POST' && apiPath === 'decisions/followups') {
+      return handleFollowupOpen(req, res, ctx.log, towerThreadReader(workspacePath));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/followups/done') {
+      return handleFollowupDone(req, res, ctx.log, towerThreadReader(workspacePath));
+    }
 
     // GET /api/annotate/:tabId/* — Serve rich annotator template and sub-APIs
     const annotateMatch = apiPath.match(/^annotate\/([^/]+)(\/(.*))?$/);
@@ -4877,10 +4895,10 @@ async function handleWorkspaceRoutes(
       return handleWorkspaceAnnotate(req, res, ctx, url, workspacePath, annotateMatch);
     }
 
-    // POST /api/paste-image - Upload a pasted or attached image (Issue #252). The machine's route at the
-    // root is the same handler (Issue #2395).
+    // POST /api/paste-image - Upload a pasted or attached image or document (Issue #252, #2460). The
+    // machine's route at the root is the same handler (Issue #2395).
     if (req.method === 'POST' && apiPath === 'paste-image') {
-      return handlePasteImageUpload(req, res, ctx.log);
+      return handlePasteImageUpload(req, res, ctx.log, url);
     }
 
     // GET /api/overview - Work view overview data (Spec 0126 Phase 4)
