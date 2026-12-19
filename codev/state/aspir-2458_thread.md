@@ -233,3 +233,7 @@ Renamed the workspace table heading to Estimate and pinned it in the browser tes
 ## Pre-merge verify (2026-12-19)
 
 Built approval head d54e9abe2 with `pnpm --filter @cluesmith/codev-artifact-canvas build` and `pnpm --filter @cluesmith/codev build`. In packages/codev, ran `TOWER_TEST_PORT=14263 pnpm exec playwright test --config playwright.peers.config.ts spec-2458-estimate-workspace-rows spec-2458-estimate-tower-rows` against the fresh isolated Tower serving that build. All eight passed: phone and desktop showed the accessible plain-text estimate, no bar or text when unset, and no taller rows. Workspace showed the Estimate heading; Tower kept the estimate on the phase line. The live Tower was not used. No human verify was requested. This is the final thread entry before the Porch merge task.
+
+## Final base integration
+
+Merge b971e3d52 resolved only the two agent-farm command docs, keeping Estimate in the agents row and main’s new follow-ups in the attention row. Regenerated shipped hashes.
