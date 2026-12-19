@@ -648,6 +648,23 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     await expect(page.getByRole('tab', { name: /Attention/ })).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('a held draft has a compact Show it control on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    await openDecisions(page, ws);
+    const ops = card(page, QUESTION.ops);
+    await comment(ops).fill('Keep this draft.');
+    editFile(ws.path(DEFAULT_FILE), (source) => withRuling(source, YOUR_WORD.ops, 'split\n'));
+
+    const show = ops.getByRole('button', { name: 'Show it' });
+    await expect(show).toBeVisible({ timeout: 10_000 });
+    expect((await show.boundingBox())!.height).toBeLessThan(44);
+    const held = page.getByRole('article', { name: 'Held draft for ops-3' });
+    await expect(held.locator('pre')).toHaveText('Keep this draft.');
+    await show.click();
+    await expect(held).toBeInViewport();
+  });
+
   test('the file deleted while the tab is open: not-found, and the unsent draft is held', async ({ page }) => {
     const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     await openDecisions(page, ws);

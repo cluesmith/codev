@@ -57,6 +57,16 @@ function showState(state: DecisionsState) {
   return render(<DecisionsView host={host} isActive />);
 }
 
+it('names the workspace even when the document has no requests block', () => {
+  const item = makeItem('main-1', 'Keep the preview?');
+  mockUseDecisions.mockReturnValue({
+    state: { status: 'ready', document: makeDocument({ items: [item] }) },
+    applyDocument: () => {},
+  });
+  render(<DecisionsView host={host} isActive workspaceName="storefront" />);
+  expect(card(item.question)).toHaveTextContent('storefront');
+});
+
 function showItems(...items: DecisionItem[]) {
   return showState({ status: 'ready', document: makeDocument({ items }) });
 }

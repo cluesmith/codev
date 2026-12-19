@@ -962,8 +962,8 @@ a.attention-row {
   outline-offset: 2px;
 }
 
-/* Issue #2443: every button in a card is at least 44px in both directions, the small ones too (a fold, Show it). */
-.decisions-card button {
+/* Size the card controls, not inline links or buttons supplied by a host. */
+.decisions-card button:is(.decisions-choice, .decisions-submit-btn, .decisions-ask-btn, .decisions-discard-btn, .decisions-thread-fold) {
   min-width: 44px;
   min-height: 44px;
 }
@@ -1668,7 +1668,7 @@ a.attention-row {
 }
 
 /* The card's own rule above outranks the inert look shared by every send button, so it is said again here. */
-.decisions-form .decisions-submit-btn[aria-disabled="true"] {
+.decisions-form .decisions-submit-btn[aria-disabled="true"]:not([data-sending]) {
   cursor: default;
   color: var(--codev-wv-fg-secondary, #a0a0a0);
   background: transparent;

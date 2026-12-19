@@ -322,6 +322,7 @@ export function App() {
           <div className="codev-attention" style={{ display: contentTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
             <DecisionsView
               isActive={contentTab?.type === 'decisions'}
+              workspaceName={state?.workspaceName}
               focusItem={decisionsFocusItem}
               onFocusItemConsumed={consumeDecisionsFocusItem}
               onOpenSession={openSession}

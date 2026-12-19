@@ -28,6 +28,7 @@ interface DecisionsViewProps {
   host: DecisionsViewHost;
   /** Whether the view is the one on screen: it reads the file only while it is. */
   isActive: boolean;
+  workspaceName?: string;
   /**
    * Spec 2045 (R10): an item to bring into view, from a deep link. Once a document has arrived while
    * the view is on screen, its card is scrolled into view and focused, and `onFocusItemConsumed` is
@@ -100,6 +101,7 @@ function Tracking({ tracked, to, ruling, handlers }: Omit<RequestGroupProps, 'ki
 
 interface DecisionsBodyProps {
   doc: DecisionsDocument;
+  workspaceName?: string;
   ruling: RulingState;
   handlers: RulingHandlers;
   /** The request form's draft; null where the host sends no requests, and there is then no form. */
@@ -110,7 +112,7 @@ interface DecisionsBodyProps {
   history: HistoryHost | null;
 }
 
-function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: DecisionsBodyProps) {
+function DecisionsBody({ doc, workspaceName, ruling, handlers, form, onOpenSession, history }: DecisionsBodyProps) {
   // Keyed over the whole file, in its order, before grouping: a card's key and anchor do not depend on its group.
   const keys = decisionCardKeys(doc.items);
   const groups = groupByKind(doc.items.map((item, index) => ({ item, ...keys[index] })), (entry) => entry.item);
@@ -148,7 +150,7 @@ function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: 
                     ruling={ruling}
                     handlers={handlers}
                     anchored={entry.anchored}
-                    workspace={requests?.workspaceName}
+                    workspace={workspaceName ?? requests?.workspaceName}
                   />
                 ))}
               </div>
@@ -182,7 +184,7 @@ function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: 
  * hidden (the dashboard while its tab exists), so its state — the drafts with it — survives being
  * hidden.
  */
-export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }: DecisionsViewProps) {
+export function DecisionsView({ host, isActive, workspaceName, focusItem, onFocusItemConsumed }: DecisionsViewProps) {
   // Called through the host, so a class instance keeps its `this`.
   const { state, applyDocument, applyRequests } = useDecisions(() => host.read(), isActive);
   const doc = state.status === 'ready' ? state.document
@@ -293,6 +295,7 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
           {doc && (
             <DecisionsBody
               doc={doc}
+              workspaceName={workspaceName}
               ruling={ruling}
               handlers={handlers}
               form={host.sendRequest ? requestForm : null}

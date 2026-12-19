@@ -13,7 +13,8 @@
  * on `--attention-error-tint`): a refusal must still read as one.
  */
 
-.codev-attention :focus-visible {
+/* xterm draws its own focus cue; its keyboard-capture textarea is not a visible control. */
+.codev-attention :focus-visible:not(.xterm-helper-textarea) {
   outline: 2px solid var(--codev-wv-focus, #3b82f6);
   outline-offset: 2px;
 }

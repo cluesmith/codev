@@ -815,7 +815,14 @@ for (const viewport of [PHONE, WIDE]) {
           if (!state.decisions) expect(atEnd, `the list at its end when the session opens: ${scroll.top} of ${scroll.end}, the card ${card.top}–${card.bottom}, the session to ${region.bottom}, the list seen ${seen.top}–${seen.bottom}`).toBe(true);
           expect(region.top).toBeGreaterThanOrEqual(card.bottom);
           if (viewport.touch) await expect(session.close).toBeFocused();
-          else await expect(session.terminal.locator('.xterm-helper-textarea')).toBeFocused();
+          else {
+            const input = session.terminal.locator('.xterm-helper-textarea');
+            await expect(input).toBeFocused();
+            await session.close.focus();
+            await session.close.press('Tab');
+            await expect(input).toBeFocused();
+            await expect(input).toHaveCSS('outline-style', 'none');
+          }
           // Opened on a full screen, the dialog's choices and its last row are in sight with no scrolling.
           await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
           await expect.poll(() => rowInSight(session.region, DIALOG_FOOT)).toBe(true);

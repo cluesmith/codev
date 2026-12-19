@@ -186,3 +186,18 @@ counted over what is drawn larger than a point, since a screen-reader-only headi
 Playwright calls that visible. Pictures, main beside this PR: 18 long on the Tower page (666 / 581px),
 19 fresh on the Tower page (672 / 441px: main says the words three times there), 20 fresh on the
 workspace page (435 / 361px).
+
+## Integration follow-up on Linux (2026-12-19)
+
+Resumed at remote PR head 4444ee3; Porch is still at the human PR gate. Scoped
+the card's button floors away from inline Show it and host-provided controls;
+wired the workspace name independently of the requests block (preserving
+the old fallback); raised jest-dom to the already pinned 6.9.1; and made
+empty versus sending selectors mutually exclusive. Added 390px coverage
+for the held-draft link and a keyboard check that the unfolded pane's
+xterm typing target does not pick up an extra Attention outline.
+
+Shared-view suite: 714 passed before the additional workspace-name test;
+the updated DecisionsView file passed all 48. Awaiting #2474 on main
+before integrating and dispatching Dashboard E2E on the new PR head.
+No approval was recorded and no PR merge attempted.
