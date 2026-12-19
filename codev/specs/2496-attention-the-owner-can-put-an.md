@@ -83,10 +83,13 @@ count, on this Tower and, through the peer read, on another.
   and "until <day>" or "until you say", and **Bring back**. The row opens to the item's own card, so the
   owner can read it, answer it or ask its architect from there; its card shows Bring back in place of
   Put on ice.
-- Order: oldest first by when the item was first seen (the open list's order).
+- Order: the order the open list on that page uses: on a workspace's tab the file's order; on the
+  landing page by the item's stamp instant, then workspace name (`decisionsList.ts`'s order).
 - **Bring back** takes it off ice at once: it returns to the open list and to every count.
 - **Answering from the On ice list** writes the ruling as today and takes the item off ice: it returns to
-  the open list answered, where a ruled item stays uncounted until its architect closes it.
+  the open list answered, where a ruled item stays uncounted until its architect closes it. The rule
+  route ends the record and queues the `OFF ICE` line in one transaction after its splice; if the log
+  ended it first (a word written by hand), no line is sent.
 - **Asking its architect** from the On ice list sends the question as today and leaves the item on ice.
 - With nothing waiting but something on ice, the page says "Nothing needs your attention." above the On
   ice group, as it does above Tracking.
@@ -95,10 +98,15 @@ count, on this Tower and, through the peer read, on another.
 
 - **Kept by Tower**, beside the item's stay in the Attention log, never written into the decisions
   file. An architect's edit of the item (any rewrite that keeps its id and its stay) does not take it off
-  ice. **Closing it does**: an item that leaves `## Open` ends its stay, and with it its time on ice; an
-  item later filed again under the same id is a new stay, not on ice.
-- **On ice now** = it has an ice record not ended, its stay has not left, and its date (if any) has not
-  come. Nothing else (no word, no edit, no question, no answer to a question) changes it.
+  ice. **Closing it does**: when the log records that the item left `## Open`, it ends the item's open ice
+  record (`closed`) in the same transaction. The log may later reopen that same stay (Spec 2303 reopens
+  the newest closed stay when an item comes back with the same id and text); a reopened stay is **not**
+  on ice, because its record was ended for good when it left.
+- **A word under its line ends it too.** When the log records a ruling on a stay with an open ice record
+  (an answer from the On ice list, or a word written into the file by hand), it ends the record
+  (`answered`) in the same transaction. An item with a word is never shown on ice.
+- **On ice now** = it has an ice record not ended, its stay is open, it has no word, and its date (if any)
+  has not come. Nothing else (no edit, no question, no answer to a question) changes it.
 - **It counts in no waiting count**: the workspace view's and its groups', the landing page's and its
   menu's, the Attention tab badge (`attention.waiting`), the Tower page, `openDecisions`, `afx machine`
   and `afx machine attention`, the machine read, the peer read as a reader counts it, and the
@@ -124,7 +132,7 @@ count, on this Tower and, through the peer read, on another.
   - `OFF ICE web-4: its date came` (the dated return);
   - `OFF ICE web-4: answered by the owner` (answered from the On ice list; the ruling's own notice to the
     hub is unchanged).
-- Closing the item sends nothing: the architect closed it.
+- Closing the item, or a word written into the file by hand, sends nothing: the architect did it.
 - Several items for one architect in one press go in one message, one line each. Each message is framed
   as the owner's words from the Attention tab (`[USER via Attention tab → <architect>]`), carries no
   reply command, and goes through the inbox and its render gate (Spec 1313). The ice records and their
@@ -140,7 +148,10 @@ count, on this Tower and, through the peer read, on another.
 - A Tower sweep (every 5 s, as the follow-up due sweep, started after reconcile) claims each ice record
   whose date has come, in a running workspace that is not an imported copy awaiting cutover: it ends the
   record (`date`) and queues its `OFF ICE` line in one transaction, so a Bring back racing it cannot give
-  two lines. A stopped workspace's records are claimed when it runs again; the item is off ice (counted
+  two lines. A record already ended (closed, answered, brought back) is never claimed.
+- **Parking again after the date, before the sweep:** the ice route first claims an open record whose
+  date has come, as the sweep would (ending it `date` and queuing its `OFF ICE` line), then records the
+  new one, in one transaction. The architect gets `OFF ICE` then `ON ICE`, one of each per record. A stopped workspace's records are claimed when it runs again; the item is off ice (counted
   and shown in the open list) from its date in every read in any case, since "on ice now" checks the
   date itself.
 - After a Tower restart the sweep claims what came due while it was down, each once.
@@ -159,8 +170,9 @@ count, on this Tower and, through the peer read, on another.
   `… until the owner says` while it is on ice, and for each earlier time on ice
   `Was on ice <since> – <end> (brought back by the owner | at its date | answered | closed)`.
 - `afx attention history` prints the same "was on ice" lines under each closed item that was, and its
-  `--json` output gives each item an `ice` array (`since`, `until`, `endedAt`, `endedBy`), empty when
-  never.
+  `--json` output gives each item an `ice` array of `{ since, until, endedAt, endedBy }` (ISO-8601 times,
+  `until`/`endedAt` null where none; `endedBy` one of `owner`, `date`, `answered`, `closed`, or null while
+  still on ice), empty when never. Read from the stored record: nothing is inferred.
 - `afx machine attention` lists items on ice after the waiting ones, under "On ice", and leaves them out
   of the count; so does `afx machine --tower <peer>` for a peer that sends `onIce`.
 
@@ -179,7 +191,9 @@ count, on this Tower and, through the peer read, on another.
 | Answer races Bring back | Both may end it; only the first ends the record and queues a line. |
 | Workspace stopped | The routes are refused `workspace-stopped` (the existing guard); records stay; the dated return is claimed when it runs. |
 | Tower restarts | Records are in `global.db`; held lines are offered by the existing drainer; the sweep claims what came due. |
-| The Attention log has no stay for the item yet (its read was not recorded) | The route records the read it just made before it records the ice, in the same request; if the log cannot be written the press fails `internal` and nothing is recorded. |
+| The Attention log has no open stay for the item yet (it was written moments ago and the recorder waits for the file to settle, Spec 2303's `SETTLE_MS`) | Refused with the new code `item-unsettled`: "Item web-4 was written moments ago; press again in a moment." Nothing is recorded. The route never forces a log record: a half-written file must not close other items' stays. |
+| An item closed and later reopened by the log with the same text | Not on ice: its record ended `closed` when it left. |
+| A word written into the file by hand while on ice | The record ends `answered` when the log records the ruling; no `OFF ICE` line; it shows as ruled, not on ice. |
 | Saving the architect's line fails | The press fails as a whole. |
 | Workspace removed | Its stays move to the removed key (Spec 2303) and their ice records go with them, as history. |
 | Path respelled (Windows canonicalization) | Stays move; ice records follow them by reference. |
@@ -211,14 +225,15 @@ CREATE TABLE IF NOT EXISTS attention_item_ice (
   since INTEGER NOT NULL,                              -- epoch ms
   until INTEGER,                                       -- epoch ms; NULL: until the owner says
   ended_at INTEGER,                                    -- epoch ms
-  ended_by TEXT CHECK (ended_by IN ('owner', 'date', 'answered')),
+  ended_by TEXT CHECK (ended_by IN ('owner', 'date', 'answered', 'closed')),
   CHECK ((ended_at IS NULL) = (ended_by IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_item_ice_open ON attention_item_ice(item) WHERE ended_at IS NULL;
 ```
 
-Rows are only added, but for `ended_at`/`ended_by`, set once. A stay that has left with an open record
-was closed: its time on ice ended at `left_at`. No table is rebuilt; nothing else changes shape.
+Rows are only added, but for `ended_at`/`ended_by`, set once and never cleared. The log's writer
+(`recordList`) ends a leaving stay's open record (`closed`) and a newly ruled stay's (`answered`) in its
+own transaction. No table is rebuilt; nothing else changes shape.
 
 **Routes** (under `/workspace/<enc>/`, behind the workspace-stopped guard, with the key as their
 neighbours):
@@ -228,8 +243,9 @@ neighbours):
 | `POST api/decisions/ice` | `{ ids: string[], until?: string }`; `ids` 1 or more distinct item ids; `until` an ISO-8601 instant in the future | `{ ok: true, document: DecisionsDocument }` |
 | `POST api/decisions/unice` | `{ ids: string[] }` | `{ ok: true, document: DecisionsDocument }` |
 
-Refusals use existing codes only: `invalid-request`, `heading-missing`, `heading-duplicate`,
-`already-ruled`, `workspace-stopped`, and those a decisions read already gives.
+Refusals: `invalid-request`, `heading-missing`, `heading-duplicate`, `already-ruled`,
+`workspace-stopped`, those a decisions read already gives, and one new code, `item-unsettled` (added to
+`DecisionsRefusalCode`; a new code does not raise `decisionsApi`).
 
 **Wire types** (`@cluesmith/codev-types`):
 
@@ -265,9 +281,11 @@ dashboard's and the landing page's hosts provide them.
 `uniceDecisionItems(workspacePath, body)`.
 
 **Attention changes** (`attention_changes.what`, no CHECK to widen): `iced` (detail: the `until` instant
-or null) and `thawed` (detail: `owner`, `date`, `answered`). `AttentionState` gains `iced?: number` (the
-record's `since`), and `waits` is false while on ice. `iced` never wakes; `thawed` wakes as `WAITING`
-when the item waits as last compared.
+as ISO-8601, or null) and `thawed` (no detail: the comparison sees only that the item is no longer on
+ice). `AttentionState` gains `iced?: number` (the record's `since`), and `waits` is false while on ice.
+An item whose `iced` was present and is now absent while it is still open is `thawed`; an item that
+closed is `closed` as today, and one that got a word is `ruled`/`worded` as today, with no `thawed`.
+`iced` never wakes; `thawed` wakes as `WAITING` when the item waits as last compared.
 
 **CLI:** `afx attention ice`, `afx attention unice`; the lines in `show`, `history`, `history --json`,
 `afx machine attention` and `afx machine --tower` above.
@@ -392,8 +410,11 @@ As above. "On ice now" is worked out from the record, the stay and the clock.
 
 1. Ice: records one row per id and saves one message per architect, in one transaction; a repeat records
    and sends nothing; refusals for each code above; a batch with one bad id records nothing.
-2. On ice now: after ice; not after unice; not after its date; not after the stay left; a new stay under
-   the same id is not; an edit keeps it.
+2. On ice now: after ice; not after unice; not after its date; not after the stay left; a stay the log
+   reopened with the same text is not; a new stay under the same id is not; a word written by hand ends
+   it `answered`; an edit keeps it; a record past its date before the sweep is claimed by a new park,
+   which sends `OFF ICE` then `ON ICE`; close-before-date is never claimed by the sweep; an item not yet
+   settled is refused `item-unsettled`.
 3. Unice: ends once; a race with the sweep ends once and sends one line.
 4. Rule on an item on ice ends it (`answered`) and queues `OFF ICE …: answered by the owner`.
 5. Sweep: claims due records in running workspaces only, skips copies, once each, after a restart too.
