@@ -266,3 +266,9 @@ Integration review caught one stale sender-test reference to the removed
 Manager-only helper. Updated it to call the shared machine-scope filter
 (`heldOutboxForWorkspace(db, null)`). Sender suite: 39 passed; five other
 affected suites: 784 passed.
+
+Claude integration findings: unfamiliar or malformed discovery `manager` now
+degrades to absent without dropping known addresses and reads; the encoder
+still requires a valid manager. The connect test asserts the current default
+coordinator disclosure, and release notes distinguish revoking architects
+from revoking the Manager. Four targeted suites passed all 189 tests.

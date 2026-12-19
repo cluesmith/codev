@@ -1208,7 +1208,8 @@ function allowedOutcomes(source: AnswerSource): readonly PeerOutcome[] {
  * The body of an answer if it fits section 6's shape for its source, else `null`: the
  * media type, the cap, `v`, an outcome the source may give that matches the outcome
  * header, a reason where the outcome needs one, and the type (and, for `detail`, the
- * 500-character limit) of every known field present. Unknown fields, fields that go with
+ * 500-character limit) of every known field present except discovery's optional manager.
+ * Unknown fields, fields that go with
  * a reason the outcome does not have, and fields only a 200 carries (`detail`,
  * `duplicate`) when C answered, are dropped.
  */
@@ -1272,12 +1273,10 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
       out.reads = knownReads(body.reads);
     }
     // Issue #2105: the Machine Manager there, from a receiving Tower that can carry its address.
-    // Absent from an older one, and then left absent: the asker reads that as too old.
-    if (body.manager !== undefined) {
-      const manager = discoveredManagerOf(body.manager);
-      if (manager === null) return null;
-      out.manager = manager;
-    }
+    // If missing or unreadable (for example a future reason), leave it absent. The asker
+    // reads that as too old without losing the readable addresses and reads.
+    const manager = discoveredManagerOf(body.manager);
+    if (manager !== null) out.manager = manager;
   }
   return { answer: out as unknown as PeerAnswer, page: null };
 }

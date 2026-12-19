@@ -936,6 +936,28 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
     s.db.close();
   });
 
+  it.each([{ reach: 'no', reason: 'future-reason' }, { reach: 'yes', live: 'yes' }])(
+    'keeps known discovery data when manager is unreadable: %o',
+    async (manager) => {
+      s.next = () => ({
+        called: true,
+        answer: answerOf(200, {
+          outcome: 'answered',
+          truncated: false,
+          addresses: [{ address: { workspace: 'codev', kind: 'architect', name: 'local' }, live: true }],
+          reads: ['machine', 'future-read'],
+          manager,
+        }),
+      });
+      expect(await s.show()).toMatchObject({
+        outcome: 'answered',
+        addresses: [{ address: 'afx://devvm/codev:architect:local', live: true }],
+        reads: ['machine'],
+        manager: { reach: 'no', reason: 'peer-too-old' },
+      });
+    },
+  );
+
   it('answers with the peer\'s addresses, written with its name in front, from one query call of its own', async () => {
     expect(await s.show()).toEqual({
       outcome: 'answered',
