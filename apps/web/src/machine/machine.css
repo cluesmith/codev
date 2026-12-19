@@ -991,6 +991,17 @@
   height: var(--machine-icon-height);
 }
 
+/* Issue #2492: a host's content under an agent row, in the row's cell, across its full width. Wider
+   content scrolls inside it rather than widening the page. */
+.codev-machine .codev-machine-agent-slot {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0 12px 8px;
+}
+
 .codev-machine .codev-machine-row__note {
   flex-basis: 100%;
   color: var(--machine-fg-secondary);
@@ -1320,6 +1331,10 @@
 
   .codev-machine .codev-machine-row {
     padding-left: calc(6px + (var(--machine-row-level, 1) - 1) * var(--machine-indent));
+  }
+
+  .codev-machine .codev-machine-agent-slot {
+    padding: 0 8px 8px 6px;
   }
 
   .codev-machine .codev-machine-decision__row {

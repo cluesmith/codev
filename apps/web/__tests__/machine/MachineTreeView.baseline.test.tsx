@@ -98,10 +98,23 @@ function normalizedMarkup(container: HTMLElement): string {
   return `${copy.innerHTML.replace(/></g, '>\n<')}\n`;
 }
 
-describe('Issue #2492: the tree as it rendered before the agent hooks', () => {
+describe('Issue #2492: the tree as it rendered before the agent hooks, unchanged without them', () => {
   it('renders the pinned markup', () => {
     const { container } = render(<MachineTreeSection {...baselineProps()} />);
     const markup = normalizedMarkup(container);
     expect(markup).toBe(baseline(markup));
+  });
+
+  it('renders it byte for byte with agent hooks that return null for every row', () => {
+    const asked: string[] = [];
+    const { container } = render(
+      <MachineTreeSection
+        {...baselineProps()}
+        agentAction={(agent) => { asked.push(agent.key); return null; }}
+        agentContent={() => null}
+      />,
+    );
+    expect(asked.length).toBeGreaterThan(0);
+    expect(normalizedMarkup(container)).toBe(baseline(normalizedMarkup(container)));
   });
 });

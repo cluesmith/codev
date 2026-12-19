@@ -7,11 +7,13 @@
  * is driven with key events.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
 import type { MachineAgentsReport, MachineManagerState, MachineManagerStateName } from '@cluesmith/codev-types';
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import { MachineTreeSection } from '../../src/machine/MachineTreeView.js';
-import type { MachineTreeSectionProps } from '../../src/machine/MachineTreeView.js';
+import type { MachineAgentAction, MachineAgentRowRef, MachineTreeSectionProps } from '../../src/machine/MachineTreeView.js';
 import { buildMachineTree, machineRowKey } from '../../src/machine/machineTree.js';
 import { createExpansionMemory, MACHINE_EXPANSION_STORAGE_KEY } from '../../src/machine/machineExpansion.js';
 import { dashboardBase } from '../../src/machine/targets.js';
@@ -853,5 +855,275 @@ describe("Spec 2458: the builder's estimate in its row", () => {
     expect(phaseSpan(row).textContent).toBe('implement 2 of 3');
     expect(row.querySelector('.codev-machine-visually-hidden')).toBeNull();
     expect(row.textContent).not.toMatch(/\d+%/);
+  });
+});
+
+describe("Issue #2492: a host's action and content on agent rows", () => {
+  const ALPHA = { path: '/Users/dev/alpha', name: 'alpha' };
+  const keys = {
+    main: machineRowKey.architect(ALPHA.path, 'main'),
+    review: machineRowKey.architect(ALPHA.path, 'review'),
+    gated: machineRowKey.builder(ALPHA.path, 'aspir-2045'),
+    finished: machineRowKey.builder(ALPHA.path, 'bugfix-7'),
+    betaMain: machineRowKey.architect('/Users/dev/beta', 'main'),
+  };
+
+  /** The agent rows drawn now, by the key each carries. */
+  function drawnAgentKeys(): string[] {
+    return [...document.querySelectorAll<HTMLElement>('[data-row-key]')]
+      .map((el) => el.dataset.rowKey ?? '')
+      .filter((key) => key.startsWith('arch:') || key.startsWith('builder:'));
+  }
+
+  function rowByKey(key: string): HTMLElement {
+    const marker = [...document.querySelectorAll<HTMLElement>('[data-row-key]')].find((el) => el.dataset.rowKey === key);
+    const row = marker?.closest<HTMLElement>('[role="row"]');
+    if (!row) throw new Error(`No row ${key}`);
+    return row;
+  }
+
+  /** Content that counts its mounts and unmounts, with an input and a button to take keys and focus. */
+  function probe() {
+    const counts = { mounted: 0, unmounted: 0 };
+    function Probe({ name }: { name: string }) {
+      useEffect(() => {
+        counts.mounted += 1;
+        return () => { counts.unmounted += 1; };
+      }, []);
+      return (
+        <div>
+          <span>{`${name} session`}</span>
+          <input aria-label={`${name} input`} />
+          <button type="button">{`${name} button`}</button>
+        </div>
+      );
+    }
+    return { counts, Probe };
+  }
+
+  describe('the hooks', () => {
+    it('are asked for every architect and builder row drawn, with its kind, key, workspace and read row, and for no other row', () => {
+      const report = machineReport();
+      const action = vi.fn((_agent: MachineAgentRowRef) => null);
+      const content = vi.fn((_agent: MachineAgentRowRef) => null);
+      renderTree({
+        agentAction: action,
+        agentContent: content,
+        machineManager: { state: null, href: 'https://tower.example/manager' },
+      }, report);
+      const drawn = drawnAgentKeys();
+      expect(drawn).toContain(keys.main);
+      expect(drawn).toContain(keys.gated);
+      expect(drawn).not.toContain(keys.finished); // under the closed fold
+      expect(drawn).not.toContain(keys.betaMain); // under a closed workspace
+      for (const spy of [action, content]) {
+        const asked = new Set(spy.mock.calls.map(([agent]) => agent.key));
+        expect(asked).toEqual(new Set(drawn));
+      }
+      const main = action.mock.calls.map(([agent]) => agent).find((agent) => agent.key === keys.main)!;
+      expect(main.kind).toBe('architect');
+      expect(main.workspace).toEqual(ALPHA);
+      expect(main.row).toBe(report.workspaces[0].architects[0]);
+      expect(main.kind === 'architect' && main.node.name).toBe('main');
+      const gated = action.mock.calls.map(([agent]) => agent).find((agent) => agent.key === keys.gated)!;
+      expect(gated.kind).toBe('builder');
+      expect(gated.workspace).toEqual(ALPHA);
+      expect(gated.row).toBe(report.workspaces[0].builders[0]);
+      expect(gated.kind === 'builder' && gated.node.id).toBe('aspir-2045');
+    });
+
+    it('are asked for a finished builder once its fold is open, and for a closed workspace\'s architect once it opens', () => {
+      const action = vi.fn((_agent: MachineAgentRowRef) => null);
+      renderTree({ agentAction: action });
+      act(() => { fireEvent.click(within(rowNamed('1 finished builder')).getByRole('button')); });
+      expect(action.mock.calls.some(([agent]) => agent.key === keys.finished)).toBe(true);
+      expect(action.mock.calls.some(([agent]) => agent.key === keys.betaMain)).toBe(false);
+      focusRow(rowNamed(/^beta/));
+      press('ArrowRight');
+      expect(action.mock.calls.some(([agent]) => agent.key === keys.betaMain)).toBe(true);
+    });
+
+    it('render nothing extra when both return null', () => {
+      renderTree({ agentAction: () => null, agentContent: () => null });
+      expect(document.querySelector('.codev-machine-agent-action')).toBeNull();
+      expect(document.querySelector('.codev-machine-agent-slot')).toBeNull();
+    });
+  });
+
+  describe('the action', () => {
+    function withAction(make: (agent: MachineAgentRowRef) => MachineAgentAction | null, content: ((agent: MachineAgentRowRef) => ReactNode) | undefined = undefined) {
+      return renderTree({ agentAction: make, ...(content ? { agentContent: content } : {}) });
+    }
+
+    it('is a button named by its label, before the row\'s open icons, and pressing it calls the host', () => {
+      const onPress = vi.fn();
+      withAction((agent) => (agent.key === keys.gated ? { label: 'Open the session of aspir-2045', content: 'Session', onPress } : null));
+      const row = rowByKey(keys.gated);
+      const button = within(row).getByRole('button', { name: 'Open the session of aspir-2045' });
+      expect(button.textContent).toBe('Session');
+      const order = [...row.querySelectorAll('a, button')].map((el) => el.getAttribute('aria-label') ?? el.textContent);
+      expect(order).toEqual(['aspir-2045', 'Open the session of aspir-2045', "Open aspir-2045's terminal in the dashboard", "Open aspir-2045's worktree in the Codev IDE"]);
+      act(() => { fireEvent.click(button); });
+      expect(onPress).toHaveBeenCalledTimes(1);
+      // Only that row has one.
+      expect(document.querySelectorAll('.codev-machine-agent-action')).toHaveLength(1);
+    });
+
+    it('shows its label when it gives no content of its own', () => {
+      withAction((agent) => (agent.key === keys.main ? { label: 'Open', onPress: () => {} } : null));
+      expect(within(rowByKey(keys.main)).getByRole('button', { name: 'Open' }).textContent).toBe('Open');
+    });
+
+    it('says aria-expanded only when given, and names the content in aria-controls only while it is open and drawn', () => {
+      const states: Record<string, boolean | undefined> = { [keys.main]: undefined, [keys.review]: false, [keys.gated]: true };
+      withAction(
+        (agent) => (agent.key in states ? { label: `Open ${agent.key}`, onPress: () => {}, expanded: states[agent.key] } : null),
+        (agent) => (agent.key === keys.gated ? <p>open content</p> : null),
+      );
+      const main = within(rowByKey(keys.main)).getByRole('button', { name: `Open ${keys.main}` });
+      expect(main).not.toHaveAttribute('aria-expanded');
+      expect(main).not.toHaveAttribute('aria-controls');
+      const review = within(rowByKey(keys.review)).getByRole('button', { name: `Open ${keys.review}` });
+      expect(review).toHaveAttribute('aria-expanded', 'false');
+      expect(review).not.toHaveAttribute('aria-controls');
+      const gated = within(rowByKey(keys.gated)).getByRole('button', { name: `Open ${keys.gated}` });
+      expect(gated).toHaveAttribute('aria-expanded', 'true');
+      const slot = screen.getByText('open content').closest('.codev-machine-agent-slot');
+      expect(slot).not.toBeNull();
+      expect(gated.getAttribute('aria-controls')).toBe(slot!.id);
+      expect(rowByKey(keys.gated).contains(slot)).toBe(true);
+    });
+
+    it('names nothing in aria-controls when the host says open but gives no content', () => {
+      withAction((agent) => (agent.key === keys.gated ? { label: 'Open', onPress: () => {}, expanded: true } : null));
+      const button = within(rowByKey(keys.gated)).getByRole('button', { name: 'Open' });
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      expect(button).not.toHaveAttribute('aria-controls');
+    });
+
+    it('can be disabled', () => {
+      const onPress = vi.fn();
+      withAction((agent) => (agent.key === keys.gated ? { label: 'Open', onPress, isDisabled: true } : null));
+      const button = within(rowByKey(keys.gated)).getByRole('button', { name: 'Open' });
+      expect(button).toBeDisabled();
+      act(() => { fireEvent.click(button); });
+      expect(onPress).not.toHaveBeenCalled();
+    });
+
+    it('is not drawn with an empty label, and the row is named in one console.error', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        withAction((agent) => (agent.key === keys.gated ? { label: '  ', onPress: () => {} } : null));
+        expect(document.querySelector('.codev-machine-agent-action')).toBeNull();
+        const named = error.mock.calls.filter((args) => String(args[0]).includes(keys.gated));
+        expect(named).toHaveLength(1);
+        expect(error).toHaveBeenCalledTimes(1);
+      } finally {
+        error.mockRestore();
+      }
+    });
+  });
+
+  describe('the content', () => {
+    function withContent(Probe: (props: { name: string }) => ReactNode, at: string = keys.main, overrides: Partial<MachineTreeSectionProps> = {}) {
+      return renderTree({ agentContent: (agent) => (agent.key === at ? <Probe name="main" /> : null), ...overrides });
+    }
+
+    it('is drawn under the row\'s line, inside its own cell, adding no row or cell', () => {
+      const { Probe } = probe();
+      const before = (() => { const v = renderTree(); const n = [screen.getAllByRole('row').length, screen.getAllByRole('gridcell').length]; v.unmount(); return n; })();
+      withContent(Probe);
+      expect([screen.getAllByRole('row').length, screen.getAllByRole('gridcell').length]).toEqual(before);
+      const slot = screen.getByText('main session').closest<HTMLElement>('.codev-machine-agent-slot')!;
+      const line = rowByKey(keys.main).querySelector('[data-row-key]')!;
+      expect(slot.parentElement).toBe(line.parentElement);
+      expect(slot.previousElementSibling).toBe(line);
+      expect(slot.closest('[role="gridcell"]')).toBe(line.closest('[role="gridcell"]'));
+    });
+
+    it('keeps every key typed in it: the tree neither moves, opens, closes nor jumps', () => {
+      const { Probe } = probe();
+      withContent(Probe);
+      const input = screen.getByRole('textbox', { name: 'main input' });
+      const main = rowByKey(keys.main);
+      const expandedBefore = main.getAttribute('aria-expanded');
+      expect(expandedBefore).toBe('true');
+      act(() => { input.focus(); });
+      for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' ', 'Escape', 'a', 'b']) {
+        press(key);
+        expect(document.activeElement).toBe(input);
+        expect(rowByKey(keys.main).getAttribute('aria-expanded')).toBe(expandedBefore);
+        expect(rowNamed(/^alpha/)).toHaveAttribute('aria-expanded', 'true');
+      }
+    });
+
+    it('takes presses in it without moving the focus to the row or toggling it', () => {
+      const { Probe } = probe();
+      withContent(Probe);
+      const text = screen.getByText('main session');
+      for (const fire of [
+        () => fireEvent.pointerDown(text, { pointerType: 'mouse', button: 0, pointerId: 1 }),
+        () => fireEvent.mouseDown(text, { button: 0 }),
+        () => fireEvent.pointerUp(text, { pointerType: 'mouse', button: 0, pointerId: 1 }),
+        () => fireEvent.mouseUp(text, { button: 0 }),
+        () => fireEvent.click(text, { button: 0, detail: 1 }),
+        () => fireEvent.click(text, { button: 0, detail: 0 }),
+      ]) act(() => { fire(); });
+      expect(document.activeElement?.getAttribute('role')).not.toBe('row');
+      expect(rowByKey(keys.main)).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('keeps the focus where it lands in it, even when the tree had none', async () => {
+      const { Probe } = probe();
+      withContent(Probe);
+      const button = screen.getByRole('button', { name: 'main button' });
+      act(() => { button.focus(); });
+      await act(async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve(null))); });
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('is not remounted by a live update that keeps the row', () => {
+      const { Probe, counts } = probe();
+      const { rerender, props } = withContent(Probe);
+      expect(counts).toEqual({ mounted: 1, unmounted: 0 });
+      for (let i = 0; i < 3; i += 1) {
+        const tree = buildMachineTree({ agents: machineReport(), openDecisions: new Map(), now: NOW + i * 1000 });
+        rerender(<MachineTreeSection {...props} agentContent={(agent) => (agent.key === keys.main ? <Probe name="main" /> : null)} tree={tree} />);
+      }
+      expect(counts).toEqual({ mounted: 1, unmounted: 0 });
+    });
+
+    it('goes when the filter hides its row, and returns when the filter is cleared', () => {
+      const { Probe, counts } = probe();
+      withContent(Probe, keys.gated);
+      expect(counts.mounted).toBe(1);
+      const search = screen.getByRole('searchbox');
+      act(() => { fireEvent.change(search, { target: { value: 'air-2044' } }); });
+      expect(screen.queryByText('main session')).toBeNull();
+      expect(counts.unmounted).toBe(1);
+      act(() => { fireEvent.change(search, { target: { value: '' } }); });
+      expect(screen.getByText('main session')).toBeInTheDocument();
+      expect(counts.mounted).toBe(2);
+    });
+
+    it('goes when its row\'s parent closes, and returns when it opens', () => {
+      const { Probe, counts } = probe();
+      withContent(Probe, keys.gated);
+      const mainChevron = within(rowByKey(keys.main)).getAllByRole('button').find((b) => b.classList.contains('codev-machine-chevron'))!;
+      act(() => { fireEvent.click(mainChevron); });
+      expect(rowByKey(keys.main)).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByText('main session')).toBeNull();
+      expect(counts.unmounted).toBe(1);
+      act(() => { fireEvent.click(within(rowByKey(keys.main)).getAllByRole('button').find((b) => b.classList.contains('codev-machine-chevron'))!); });
+      expect(screen.getByText('main session')).toBeInTheDocument();
+      expect(counts.mounted).toBe(2);
+    });
+
+    it('may come without an action', () => {
+      const { Probe } = probe();
+      withContent(Probe);
+      expect(screen.getByText('main session')).toBeInTheDocument();
+      expect(document.querySelector('.codev-machine-agent-action')).toBeNull();
+    });
   });
 });
