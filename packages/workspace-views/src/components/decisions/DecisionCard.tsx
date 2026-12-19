@@ -9,7 +9,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { AskForm, NoSecrets } from './AskForm.js';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
-import { KNOWN_KINDS, kindOf, recommends, wordLabel } from './kinds.js';
+import { KNOWN_KINDS, kindName, kindOf, recommends, wordLabel } from './kinds.js';
 import { draftText, freshDraft } from './rulingState.js';
 import type { Draft, NotKnown, RulingHandlers, RulingState } from './rulingState.js';
 import { Thread } from './Thread.js';
@@ -142,13 +142,10 @@ interface RulingFormProps {
   askNone?: ReactNode;
 }
 
-/** The keys that move the selection in a group of radios: held still while the words are read-only. */
-const RADIO_ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-
 /** Issue #2431: the send button's words, which are what it sends; Issue #2439: the owner's own words alone are an answer. */
 function sendLabel(item: DecisionItem, shown: Draft, submitting: boolean): string {
   if (submitting) return 'Sending…';
-  if (shown.word !== undefined) return `Send "${shown.word}"`;
+  if (shown.word !== undefined) return `Send “${shown.word}”`;
   if (shown.comment.trim() !== '') return 'Send my own answer';
   return item.options.length === 0 ? 'Type your answer' : 'Choose a word or type your answer';
 }
@@ -161,6 +158,10 @@ function sendLabel(item: DecisionItem, shown: Draft, submitting: boolean): strin
  *
  * Issue #2439: where the item's architect can be asked, its one box is the note and the question, and
  * `Ask its architect` sends the box's text as a question; while that is out the card is read-only too.
+ *
+ * Issue #2443: each word is a button that says whether it is chosen (`aria-pressed`); pressing the chosen
+ * word again takes it back. A press on the send button while it has nothing to send puts the focus in the
+ * box, as an empty Ask does.
  */
 function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onReadAgain, onAsk, asking, askNone }: RulingFormProps) {
   const optionsName = useId();
@@ -175,9 +176,11 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
   const canSend = !readOnly && draftText(shown) !== '';
   const canAsk = !readOnly && comment.trim() !== '';
   const kind = kindOf(item);
+  const boxLabel = onAsk ? 'Your own answer, a note, or a question' : 'Your own answer, or a note';
 
   const send = () => {
     if (canSend) onSubmit(item, shown);
+    else if (!readOnly) boxRef.current?.focus();
   };
   // The focus goes into the box, and stays there while the question is out and after: empty, it does nothing else.
   const ask = () => {
@@ -188,8 +191,9 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
   const readAgain = () => {
     if (notKnown && !notKnown.reading) onReadAgain(item);
   };
-  const choose = (option: DecisionOption) => {
-    if (!readOnly) onEdit(item, { word: option.word });
+  // Issue #2443: the chosen word pressed again is taken back; the page never chooses one.
+  const press = (option: DecisionOption) => {
+    if (!readOnly) onEdit(item, { word: word === option.word ? undefined : option.word });
   };
   const onNoteKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -204,55 +208,37 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
     // reload for a new build waits on (Issue #2375). The comment is its box's own. The page chooses no word (Issue #2439).
     <div className="decisions-form" data-codev-unsent={draft?.word !== undefined ? '' : undefined}>
       {item.options.length > 0 && (
-        // The words and Clear choice: Clear choice follows the group, outside it, since a radiogroup owns radios only.
         <div className="decisions-words">
-          <fieldset className="decisions-options" role="radiogroup" aria-labelledby={legendId} aria-readonly={readOnly ? 'true' : undefined}>
-            <legend id={legendId} className="decisions-section-label">{wordLabel(kind)}</legend>
+          {/* Issue #2443: a group of buttons, each saying whether it is chosen; read-only, each is inert and keeps the focus. */}
+          <fieldset className="decisions-options decisions-choices" aria-labelledby={legendId} data-many={item.options.length > 1 ? '' : undefined}>
+            <legend id={legendId} className="decisions-section-label decisions-choices-label">{wordLabel(kind)}</legend>
             {item.options.map((option, index) => {
-              // Issue #2431: the word (bold), its Recommended tag and its meaning are separate elements beside
-              // the radio, so a host may lay them out its own way. The radio is named by the word and the tag,
-              // and described by the meaning.
+              // Issue #2431: the word (bold), its Recommended tag and its meaning are separate elements, so a
+              // host may lay them out its own way. The button is named by the word and the tag, and described
+              // by the meaning.
               const part = `${optionsName}-${index}`;
               const recommended = option.recommended && recommends(kind);
               return (
-                <label key={`${option.word}#${index}`} className="decisions-option decisions-choice">
-                  <input
-                    type="radio"
-                    name={optionsName}
-                    value={option.word}
-                    checked={word === option.word}
-                    aria-labelledby={recommended ? `${part}-word ${part}-badge` : `${part}-word`}
-                    aria-describedby={option.description ? `${part}-desc` : undefined}
-                    // A click makes the owner's draft even on the word already chosen, which fires no change.
-                    onClick={event => {
-                      if (readOnly) event.preventDefault();
-                      else choose(option);
-                    }}
-                    onChange={() => choose(option)}
-                    onKeyDown={event => {
-                      if (readOnly && RADIO_ARROWS.has(event.key)) event.preventDefault();
-                    }}
-                  />
-                  {/* The spaces between the parts are not drawn (the label is a grid); they keep its text readable when copied. */}
+                <button
+                  key={`${option.word}#${index}`}
+                  type="button"
+                  className="decisions-option decisions-choice"
+                  value={option.word}
+                  aria-pressed={word === option.word}
+                  aria-disabled={readOnly ? 'true' : undefined}
+                  aria-labelledby={recommended ? `${part}-word ${part}-badge` : `${part}-word`}
+                  aria-describedby={option.description ? `${part}-desc` : undefined}
+                  onClick={() => press(option)}
+                >
+                  <span className="decisions-choice-mark" aria-hidden="true" />
+                  {/* The spaces between the parts are not drawn (the button is a grid); they keep its text readable when copied. */}
                   <span id={`${part}-word`} className="decisions-option-word">{option.word}</span>
                   {recommended && <>{' '}<span id={`${part}-badge`} className="decisions-badge">Recommended</span></>}
                   {option.description && <>{' '}<span id={`${part}-desc`} className="decisions-option-desc">{option.description}</span></>}
-                </label>
+                </button>
               );
             })}
           </fieldset>
-          {word !== undefined && (
-            <button
-              type="button"
-              className="decisions-link-btn"
-              aria-disabled={readOnly ? 'true' : undefined}
-              onClick={() => {
-                if (!readOnly) onEdit(item, { word: undefined });
-              }}
-            >
-              Clear choice
-            </button>
-          )}
         </div>
       )}
       {draft?.droppedWord && (
@@ -261,8 +247,8 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
           {comment.trim() && ' Your words are kept.'}
         </div>
       )}
-      {/* Issue #2439: the owner's own words are a full answer on every card; the placeholder says what else they can be. */}
-      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Your own words</label>
+      {/* Issue #2439: the owner's own words are a full answer on every card. Issue #2443: the placeholder says what
+          else they can be, and is the box's name; no visible label says it again. */}
       <textarea
         id={commentId}
         ref={boxRef}
@@ -270,7 +256,8 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
         rows={3}
         value={comment}
         readOnly={readOnly}
-        placeholder={onAsk ? 'Your own answer, a note, or a question' : 'Your own answer, or a note'}
+        aria-label={boxLabel}
+        placeholder={boxLabel}
         onChange={event => onEdit(item, { comment: event.target.value })}
         onKeyDown={onNoteKey}
       />
@@ -288,6 +275,8 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
           type="button"
           className="decisions-submit-btn"
           aria-disabled={inert ? 'true' : undefined}
+          // Issue #2443: sending, it stays filled: it is busy, not empty (the outline means nothing to send).
+          data-sending={submitting && !notKnown ? '' : undefined}
           onClick={notKnown ? readAgain : send}
         >
           {notKnown ? 'Read again' : sendLabel(item, shown, submitting)}
@@ -318,6 +307,32 @@ function CurrentRuling({ text }: { text: string }) {
   );
 }
 
+/**
+ * Issue #2443: what the head of a card says the item is, and the mark on its tile. Information is "for your
+ * information"; a kind the page does not know says so.
+ */
+const KIND_HEAD: Record<DecisionKind | 'unknown', { line: string; mark: string }> = {
+  decision: { line: kindName('decision'), mark: '\u25c6' },
+  operational: { line: kindName('operational'), mark: '!' },
+  task: { line: kindName('task'), mark: '\u2713' },
+  information: { line: 'For your information', mark: 'i' },
+  unknown: { line: kindName('unknown'), mark: '?' },
+};
+
+/** Issue #2443: the quiet line under a card's heading, its parts apart by a dot that is drawn, not read. */
+function HeadLine({ parts }: { parts: ReactNode[] }) {
+  return (
+    <div className="decisions-card-meta">
+      {parts.map((part, index) => (
+        <span key={index} className="decisions-card-meta-part">
+          {index > 0 && <span className="decisions-card-meta-dot" aria-hidden="true">{'\u00b7'}</span>}
+          {part}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export interface DecisionCardProps {
   item: DecisionItem;
   /** The draft store of the item's document (`useRulingState`). */
@@ -341,6 +356,8 @@ export interface DecisionCardProps {
   ended?: boolean;
   /** Spec 2338 (D8): drawn last inside the card; a History card's ruling and closing line. */
   children?: ReactNode;
+  /** Issue #2443: the item's workspace, named under its heading where the host knows it. */
+  workspace?: string;
 }
 
 /**
@@ -349,7 +366,7 @@ export interface DecisionCardProps {
  * Rendered inside a `DecisionsHostProvider`. An anchored card can take focus from a script (a deep
  * link), not from Tab.
  */
-export function DecisionCard({ item, ruling, handlers, scope, anchored = true, ended = false, children }: DecisionCardProps) {
+export function DecisionCard({ item, ruling, handlers, scope, anchored = true, ended = false, children, workspace }: DecisionCardProps) {
   const questionId = useId();
   const idLabelId = useId();
   // Spec 2269: never a held reply, which is a request's, whatever its id.
@@ -370,57 +387,69 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
       id={anchor ? decisionCardDomId(item.id, scope) : undefined}
       tabIndex={anchor ? -1 : undefined}
       className="decisions-card"
+      data-kind={kind}
       aria-labelledby={item.question ? questionId : idLabelId}
     >
-      {/* No kind here: the card sits under its kind's heading (architect, 2026-12-11: say it once). */}
-      <div className="decisions-card-meta">
-        <span id={idLabelId} className="decisions-item-id">{item.id || '(no id)'}</span>
-        {item.stamp && <Stamp stamp={item.stamp} />}
+      {/* Issue #2443: a tile with the kind's mark, the kind in its colour, the question, and under it the workspace, id and stamp. */}
+      <div className="decisions-card-head">
+        <span className="decisions-card-tile" aria-hidden="true">{KIND_HEAD[kind].mark}</span>
+        <div className="decisions-card-headline">
+          <div className="decisions-card-kind">{KIND_HEAD[kind].line}</div>
+          {item.question && <h3 id={questionId} className="decisions-card-question">{item.question}</h3>}
+          <HeadLine
+            parts={[
+              ...(workspace ? [<span className="decisions-card-workspace">{workspace}</span>] : []),
+              <span id={idLabelId} className="decisions-item-id">{item.id || '(no id)'}</span>,
+              ...(item.stamp ? [<Stamp stamp={item.stamp} />] : []),
+            ]}
+          />
+        </div>
       </div>
-      {item.question && <h3 id={questionId} className="decisions-card-question">{item.question}</h3>}
-      {item.problems.map(problem => (
-        <div key={problem} className="decisions-notice" role="note">{ITEM_PROBLEM_TEXT[problem]}</div>
-      ))}
-      {kind === 'unknown' && (
-        <div className="decisions-notice" role="note">
-          {item.kindWritten === ''
-            ? <>This item's <code>**Kind:**</code> line names no kind ({KNOWN_KINDS}),</>
-            : <>This item's kind, <code>{item.kindWritten ?? item.kind}</code>, is not one the tab knows ({KNOWN_KINDS}),</>}
-          {' '}so it takes no word until the kind is fixed. You can still ask about it.
-        </div>
-      )}
-      {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
-      {item.qa.length > 0 && <Thread itemId={item.id} entries={item.qa} ended={ended} />}
-      {/* Once for the card, above the boxes it is about (architect, 2026-12-11). */}
-      {kind === 'task' && (asks || item.writable) && <NoSecrets />}
-      {item.currentRuling === '' && !askUnder && askForm}
-      {item.writable ? (
-        <RulingForm
-          item={item}
-          draft={ruling.drafts.get(item.id)}
-          submitting={ruling.submitting.has(item.id)}
-          notKnown={ruling.notKnown.get(item.id)}
-          onEdit={handlers.onEdit}
-          onSubmit={handlers.onSubmit}
-          onReadAgain={handlers.onReadAgain}
-          onAsk={oneBox ? handlers.question?.onAskNote : undefined}
-          asking={oneBox && asking}
-          askNone={askUnder && item.questionTo === null && <div className="decisions-ask-under">{askForm}</div>}
-        />
-      ) : (
-        item.options.length > 0 && <OptionList options={item.options} kind={kind} />
-      )}
-      {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
-      {heldDraft && (
-        <div className="decisions-notice decisions-held-pointer" role="note">
-          {/* Issue #2439: a card whose one box is its note and its question has one draft, whatever was held. */}
-          An unsent {heldDraft.kind === 'question' && !oneBox ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Attention list'}.{' '}
-          <button type="button" className="decisions-link-btn" onClick={() => handlers.onShowHeld(heldDraft.key)}>
-            Show it
-          </button>
-        </div>
-      )}
-      {children}
+      <div className="decisions-card-content">
+        {item.problems.map(problem => (
+          <div key={problem} className="decisions-notice" role="note">{ITEM_PROBLEM_TEXT[problem]}</div>
+        ))}
+        {kind === 'unknown' && (
+          <div className="decisions-notice" role="note">
+            {item.kindWritten === ''
+              ? <>This item's <code>**Kind:**</code> line names no kind ({KNOWN_KINDS}),</>
+              : <>This item's kind, <code>{item.kindWritten ?? item.kind}</code>, is not one the tab knows ({KNOWN_KINDS}),</>}
+            {' '}so it takes no word until the kind is fixed. You can still ask about it.
+          </div>
+        )}
+        {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
+        {item.qa.length > 0 && <Thread itemId={item.id} entries={item.qa} ended={ended} />}
+        {/* Once for the card, above the boxes it is about (architect, 2026-12-11). */}
+        {kind === 'task' && (asks || item.writable) && <NoSecrets />}
+        {item.currentRuling === '' && !askUnder && askForm}
+        {item.writable ? (
+          <RulingForm
+            item={item}
+            draft={ruling.drafts.get(item.id)}
+            submitting={ruling.submitting.has(item.id)}
+            notKnown={ruling.notKnown.get(item.id)}
+            onEdit={handlers.onEdit}
+            onSubmit={handlers.onSubmit}
+            onReadAgain={handlers.onReadAgain}
+            onAsk={oneBox ? handlers.question?.onAskNote : undefined}
+            asking={oneBox && asking}
+            askNone={askUnder && item.questionTo === null && <div className="decisions-ask-under">{askForm}</div>}
+          />
+        ) : (
+          item.options.length > 0 && <OptionList options={item.options} kind={kind} />
+        )}
+        {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
+        {heldDraft && (
+          <div className="decisions-notice decisions-held-pointer" role="note">
+            {/* Issue #2439: a card whose one box is its note and its question has one draft, whatever was held. */}
+            An unsent {heldDraft.kind === 'question' && !oneBox ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Attention list'}.{' '}
+            <button type="button" className="decisions-link-btn" onClick={() => handlers.onShowHeld(heldDraft.key)}>
+              Show it
+            </button>
+          </div>
+        )}
+        {children}
+      </div>
     </article>
   );
 }

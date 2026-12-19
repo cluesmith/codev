@@ -38,6 +38,9 @@ const rule = vi.fn<(request: DecisionsRuleRequest) => Promise<DecisionRulingResu
 import { DecisionsView } from '../components/DecisionsView.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
+/** Issue #2443: a card's words: the buttons that say whether they are chosen. */
+const wordsIn = (scope: HTMLElement) => within(scope).queryAllByRole<HTMLButtonElement>('button').filter(button => button.hasAttribute('aria-pressed'));
+
 const host = { ...fakeDecisionsHost(), rule: (request: DecisionsRuleRequest) => rule(request) };
 
 const OPTIONS: DecisionOption[] = [
@@ -86,14 +89,14 @@ function card(question: string): HTMLElement {
   return screen.getByRole('article', { name: question });
 }
 
-function radio(question: string, word: string): HTMLInputElement {
-  const found = within(card(question)).getAllByRole<HTMLInputElement>('radio').find(r => r.value === word);
-  if (!found) throw new Error(`no ${word} radio on "${question}"`);
+function radio(question: string, word: string): HTMLButtonElement {
+  const found = wordsIn(card(question)).find(r => r.value === word);
+  if (!found) throw new Error(`no ${word} word on "${question}"`);
   return found;
 }
 
 function commentBox(question: string): HTMLTextAreaElement {
-  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your own words' });
+  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: /^Your own answer/ });
 }
 
 /** Issue #2431: the send button, whatever it reads. */
@@ -101,8 +104,9 @@ function sendButton(question: string): HTMLButtonElement {
   return within(card(question)).getByRole<HTMLButtonElement>('button', { name: /^(Send|Choose a word or type your answer|Type your answer|Read again)/ });
 }
 
-function clearChoice(question: string) {
-  fireEvent.click(within(card(question)).getByRole('button', { name: 'Clear choice' }));
+/** Issue #2443: the chosen word, pressed again, is taken back. */
+function takeBack(question: string, word: string) {
+  fireEvent.click(radio(question, word));
 }
 
 function type(question: string, text: string) {
@@ -144,10 +148,10 @@ afterEach(() => {
 });
 
 describe('writable cards', () => {
-  it('offer one radio per option in order, the first marked recommended and none chosen (Issue #2439), the box and the send button', () => {
+  it('offer one word button per option in order, the first marked recommended and none chosen (Issue #2439), the box and the send button', () => {
     show(makeDocument('v1', MERGE));
-    const radios = within(card(MERGE.question)).getAllByRole('radio');
-    expect(radios.map(r => (r as HTMLInputElement).value)).toEqual(['accept', 'rework', 'hold']);
+    const radios = wordsIn(card(MERGE.question));
+    expect(radios.map(r => r.value)).toEqual(['accept', 'rework', 'hold']);
     // Issue #2431: named by the word and its Recommended tag, described by what it does.
     expect(radios[0]).toHaveAccessibleName('accept Recommended');
     expect(radios[0]).toHaveAccessibleDescription('merge as is');
@@ -155,8 +159,8 @@ describe('writable cards', () => {
     expect(radios[1]).toHaveAccessibleDescription('send back');
     expect(radios[2]).toHaveAccessibleName('hold');
     expect(radios[2]).toHaveAccessibleDescription('');
-    expect(radios.map(r => (r as HTMLInputElement).checked)).toEqual([false, false, false]);
-    expect(within(card(MERGE.question)).getByRole('radiogroup', { name: 'Your word' })).toBeInTheDocument();
+    expect(radios.map(r => r.getAttribute('aria-pressed') === 'true')).toEqual([false, false, false]);
+    expect(within(card(MERGE.question)).getByRole('group', { name: 'Your word' })).toBeInTheDocument();
     expect(commentBox(MERGE.question)).toHaveValue('');
     expect(commentBox(MERGE.question).placeholder).toBe('Your own answer, or a note');
     expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose a word or type your answer');
@@ -174,9 +178,9 @@ describe('writable cards', () => {
       ],
     });
     show(makeDocument('v1', bare));
-    const radios = within(card('Raise the limit?')).getAllByRole('radio');
-    // Spaces between the parts (not drawn: the label is a grid), so copied text reads as words.
-    expect(radios.map(r => r.closest('label')!.textContent)).toEqual([
+    const radios = wordsIn(card('Raise the limit?'));
+    // Spaces between the parts (not drawn: the button is a grid), so copied text reads as words.
+    expect(radios.map(r => r.textContent)).toEqual([
       'raised Recommended raise the limit now',
       'rotated rotate the key',
       'wait',
@@ -189,7 +193,7 @@ describe('writable cards', () => {
 
   it('give a read-only card no controls, only the inert option list', () => {
     show(makeDocument('v1', makeItem('main-12', 'Q', { currentRuling: 'accept', writable: false })));
-    expect(within(card('Q')).queryByRole('radio')).not.toBeInTheDocument();
+    expect(wordsIn(card('Q'))).toHaveLength(0);
     expect(within(card('Q')).queryByRole('textbox')).not.toBeInTheDocument();
     expect(within(card('Q')).queryByRole('button')).not.toBeInTheDocument();
     expect(within(card('Q')).getByRole('list', { name: 'Options' })).toBeInTheDocument();
@@ -197,7 +201,7 @@ describe('writable cards', () => {
 
   it('offer the box on a writable item with no options: Type your answer, then Send my own answer once it holds text', () => {
     show(makeDocument('v1', makeItem('main-12', 'Q', { options: [] })));
-    expect(within(card('Q')).queryByRole('radio')).not.toBeInTheDocument();
+    expect(wordsIn(card('Q'))).toHaveLength(0);
     expect(sendButton('Q')).toHaveAccessibleName('Type your answer');
     expectLive(sendButton('Q'), false);
     type('Q', 'go ahead');
@@ -208,8 +212,8 @@ describe('writable cards', () => {
   it('name the chosen word on the send button', () => {
     show(makeDocument('v1', MERGE));
     choose(MERGE.question, 'rework');
-    expect(radio(MERGE.question, 'rework')).toBeChecked();
-    expect(sendButton(MERGE.question)).toHaveAccessibleName('Send "rework"');
+    expect(radio(MERGE.question, 'rework')).toBePressed();
+    expect(sendButton(MERGE.question)).toHaveAccessibleName('Send “rework”');
     expectLive(sendButton(MERGE.question), true);
   });
 
@@ -231,22 +235,22 @@ describe('writable cards', () => {
     expect(form()).not.toHaveAttribute('data-codev-unsent');
     choose(MERGE.question, 'rework');
     expect(form()).toHaveAttribute('data-codev-unsent');
-    fireEvent.click(within(card(MERGE.question)).getByRole('button', { name: 'Clear choice' }));
+    takeBack(MERGE.question, 'rework');
     expect(form()).not.toHaveAttribute('data-codev-unsent');
   });
 
   it('Issue #2439: an only word is not chosen before the owner presses it, and nothing is marked unsent', () => {
     const only = makeItem('only-1', 'Go ahead?', { options: [OPTIONS[0]], kind: 'task' });
     show(makeDocument('v1', only));
-    expect(radio(only.question, 'accept')).not.toBeChecked();
+    expect(radio(only.question, 'accept')).not.toBePressed();
     expect(card(only.question).querySelector('.decisions-form')).not.toHaveAttribute('data-codev-unsent');
   });
 
-  it('let the owner clear a chosen word', () => {
+  it('let the owner take a chosen word back by pressing it again (Issue #2443)', () => {
     show(makeDocument('v1', MERGE));
     choose(MERGE.question, 'accept');
-    clearChoice(MERGE.question);
-    expect(within(card(MERGE.question)).getAllByRole('radio').some(r => (r as HTMLInputElement).checked)).toBe(false);
+    takeBack(MERGE.question, 'accept');
+    expect(wordsIn(card(MERGE.question)).some(r => r.getAttribute('aria-pressed') === 'true')).toBe(false);
     expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose a word or type your answer');
     expectLive(sendButton(MERGE.question), false);
     expect(within(card(MERGE.question)).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
@@ -269,11 +273,11 @@ describe('drafts', () => {
       TIMEOUT.question,
       MERGE.question,
     ]);
-    expect(radio(MERGE.question, 'rework')).toBeChecked();
+    expect(radio(MERGE.question, 'rework')).toBePressed();
     expect(commentBox(MERGE.question)).toHaveValue('accept but not the limit');
     expect(commentBox(TIMEOUT.question)).toHaveValue('split it instead');
     // Issue #2439: a keystroke chooses no word.
-    expect(within(card(TIMEOUT.question)).getAllByRole<HTMLInputElement>('radio').some(r => r.checked)).toBe(false);
+    expect(wordsIn(card(TIMEOUT.question)).some(r => r.getAttribute('aria-pressed') === 'true')).toBe(false);
   });
 
   it('survive the tab going inactive and coming back', () => {
@@ -282,7 +286,7 @@ describe('drafts', () => {
     type(MERGE.question, 'later');
     rerender(<DecisionsView host={host} isActive={false} />);
     rerender(<DecisionsView host={host} isActive />);
-    expect(radio(MERGE.question, 'hold')).toBeChecked();
+    expect(radio(MERGE.question, 'hold')).toBePressed();
     expect(commentBox(MERGE.question)).toHaveValue('later');
   });
 
@@ -302,7 +306,7 @@ describe('drafts', () => {
 
     pushDocument(makeDocument('v2', { ...MERGE, options: [OPTIONS[0], OPTIONS[2]], fingerprint: 'fp-v2' }));
 
-    expect(within(card(MERGE.question)).getAllByRole('radio').some(r => (r as HTMLInputElement).checked)).toBe(false);
+    expect(wordsIn(card(MERGE.question)).some(r => r.getAttribute('aria-pressed') === 'true')).toBe(false);
     expect(within(card(MERGE.question)).getByRole('status')).toHaveTextContent(
       'The option rework you chose is no longer offered, so your choice was cleared. Your words are kept.',
     );
@@ -465,9 +469,10 @@ describe('submit', () => {
     expect(sendButton(MERGE.question)).toHaveTextContent('Sending…');
     expectLive(sendButton(MERGE.question), false);
     // Issue #2431: read-only, not disabled, so the focus stays.
-    expect(within(card(MERGE.question)).getByRole('radiogroup')).toHaveAttribute('aria-readonly', 'true');
-    for (const r of within(card(MERGE.question)).getAllByRole('radio')) expect(r).toBeEnabled();
-    expect(within(card(MERGE.question)).getByRole('button', { name: 'Clear choice' })).toHaveAttribute('aria-disabled', 'true');
+    for (const r of wordsIn(card(MERGE.question))) {
+      expect(r).toBeEnabled();
+      expect(r).toHaveAttribute('aria-disabled', 'true');
+    }
     expect(commentBox(MERGE.question)).toHaveAttribute('readonly');
     fireEvent.click(sendButton(MERGE.question));
     expect(rule).toHaveBeenCalledTimes(1);
@@ -476,8 +481,8 @@ describe('submit', () => {
     expectLive(sendButton(TIMEOUT.question), true);
 
     await act(async () => { reply.resolve({ kind: 'refused', code: 'item-changed', message: 'changed' }); });
-    expect(sendButton(MERGE.question)).toHaveTextContent('Send "accept"');
-    expect(within(card(MERGE.question)).getByRole('radiogroup')).not.toHaveAttribute('aria-readonly');
+    expect(sendButton(MERGE.question)).toHaveTextContent('Send “accept”');
+    for (const r of wordsIn(card(MERGE.question))) expect(r).not.toHaveAttribute('aria-disabled');
     expect(commentBox(MERGE.question)).not.toHaveAttribute('readonly');
   });
 
@@ -500,7 +505,7 @@ describe('submit', () => {
     pushDocument(makeDocument('v3', MERGE));
     expect(commentBox(MERGE.question)).toHaveValue('');
     // The draft is gone: the card starts afresh, no word chosen (Issue #2439).
-    expect(radio(MERGE.question, 'accept')).not.toBeChecked();
+    expect(radio(MERGE.question, 'accept')).not.toBePressed();
     expect(card(MERGE.question).querySelector('.decisions-form')).not.toHaveAttribute('data-codev-unsent');
   });
 
@@ -518,7 +523,7 @@ describe('submit', () => {
     await submit(MERGE.question);
 
     expect(within(card(MERGE.question)).getByRole('alert')).toHaveTextContent(result.message);
-    expect(radio(MERGE.question, 'rework')).toBeChecked();
+    expect(radio(MERGE.question, 'rework')).toBePressed();
     expect(commentBox(MERGE.question)).toHaveValue('the tests first');
     expectLive(sendButton(MERGE.question), true);
     expect(applyDocument).not.toHaveBeenCalled();
@@ -535,7 +540,7 @@ describe('submit', () => {
     expect(within(card(MERGE.question)).getByRole('alert')).toHaveTextContent(
       /^It is not known whether this was sent\.\s*localStorage is not available$/,
     );
-    expect(radio(MERGE.question, 'accept')).toBeChecked();
+    expect(radio(MERGE.question, 'accept')).toBePressed();
     expect(commentBox(MERGE.question)).toHaveValue('ship it');
     expect(commentBox(MERGE.question)).toHaveAttribute('readonly');
     expect(sendButton(MERGE.question)).toHaveAccessibleName('Read again');

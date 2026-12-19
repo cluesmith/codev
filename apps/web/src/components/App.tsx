@@ -320,9 +320,11 @@ export function App() {
         )}
         {/* Spec 1819: mounted for as long as the tab exists, so drafts survive tab switches. */}
         {tabs.some(t => t.type === 'decisions') && (
-          <div style={{ display: contentTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
+          // Issue #2443: the Attention surface's root, which carries its colours and type.
+          <div className="codev-attention" style={{ display: contentTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
             <DecisionsView
               isActive={contentTab?.type === 'decisions'}
+              workspaceName={state?.workspaceName}
               focusItem={decisionsFocusItem}
               onFocusItemConsumed={consumeDecisionsFocusItem}
               onOpenSession={openSession}

@@ -17,6 +17,9 @@ vi.mock('../hooks/useDecisions.js', () => ({
 import { DecisionsView, STAMP_FORMAT, STAMP_TIME_FORMAT } from '../components/DecisionsView.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
+/** Issue #2443: a card's words: the buttons that say whether they are chosen. */
+const wordsIn = (scope: HTMLElement) => within(scope).queryAllByRole<HTMLButtonElement>('button').filter(button => button.hasAttribute('aria-pressed'));
+
 let host = fakeDecisionsHost();
 
 /** The viewer's zone for every test here: neither the stamps' zone (PT) nor UTC. */
@@ -53,6 +56,16 @@ function showState(state: DecisionsState) {
   mockUseDecisions.mockReturnValue({ state, applyDocument: () => {} });
   return render(<DecisionsView host={host} isActive />);
 }
+
+it('names the workspace even when the document has no requests block', () => {
+  const item = makeItem('main-1', 'Keep the preview?');
+  mockUseDecisions.mockReturnValue({
+    state: { status: 'ready', document: makeDocument({ items: [item] }) },
+    applyDocument: () => {},
+  });
+  render(<DecisionsView host={host} isActive workspaceName="storefront" />);
+  expect(card(item.question)).toHaveTextContent('storefront');
+});
 
 function showItems(...items: DecisionItem[]) {
   return showState({ status: 'ready', document: makeDocument({ items }) });
@@ -341,7 +354,7 @@ describe('DecisionsView card content', () => {
     const options = within(within(card('Q')).getByRole('list', { name: 'Options' })).getAllByRole('listitem');
     expect(options.map(o => o.textContent)).toEqual(['accept: merge as is Recommended', 'rework: send back', 'hold']);
     expect(screen.getAllByText('Recommended')).toHaveLength(1);
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(wordsIn(document.body)).toHaveLength(0);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 

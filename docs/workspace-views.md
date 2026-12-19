@@ -76,7 +76,7 @@ Read again, which calls `read()` and never `rule()`. Answer `error` only when no
 sent. A host typed to return only the document, a refusal or an error compiles and works unchanged.
 A page that shows cards outside the view hears of each ruling done through `useRulingState`'s optional
 sixth argument, `{ onRulingDone }`, called once per commit with what was sent; `doneLine(sent, waiting)`
-says it in the view's words (`Sent "wait". 2 wait on you.`), and `nextFocusKey` and `focusIsFree`
+says it in the view's words (`Sent “wait”. 2 wait on you.`), and `nextFocusKey` and `focusIsFree`
 choose where the focus goes, as the view does for its own list.
 
 **Requests.** A Tower that takes requests carries, in its document, the workspace's open requests to
@@ -192,6 +192,7 @@ without it the views fall back to the same values. Override any token after impo
 | Accent | `--codev-wv-accent`, `--codev-wv-accent-hover`, `--codev-wv-accent-tint`, `--codev-wv-accent-tint-hover`, `--codev-wv-accent-tint-border` |
 | Status | `--codev-wv-status-active`, `--codev-wv-status-waiting`, `--codev-wv-status-waiting-tint`, `--codev-wv-status-error`, `--codev-wv-status-error-tint`, `--codev-wv-status-implementing` |
 | Work view tags | `--codev-wv-tag-bug-bg`, `--codev-wv-tag-project`, `--codev-wv-tag-project-bg`, `--codev-wv-tag-spike`, `--codev-wv-tag-spike-bg` |
+| Decision card (Issue #2443) | `--codev-wv-turn` (the person's turn: the send button, a decision's edge, the chosen word's edge), `--codev-wv-on-turn` (text on it), `--codev-wv-focus` (the focus ring), `--codev-wv-edge` (a control's edge), `--codev-wv-choice`, `--codev-wv-chosen` (a word at rest and chosen), `--codev-wv-box` (the box) |
 | Type | `--codev-wv-font-family`, `--codev-wv-font-mono`, `--codev-wv-font-size-xxs`, `--codev-wv-font-size-xs`, `--codev-wv-font-size-sm`, `--codev-wv-font-size-md`, `--codev-wv-font-size-lg`, `--codev-wv-font-size-xl`, `--codev-wv-font-size-xxl` |
 
 ## Tower's decisions routes

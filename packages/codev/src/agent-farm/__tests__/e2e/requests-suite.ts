@@ -217,11 +217,19 @@ export async function sendFromTowerPage(page: Page, ws: Workspace, text: string,
   await expect(box).toHaveValue('', { timeout: 10_000 });
 }
 
-/** On the Tower page: the row of `ws`'s request titled `title`. */
+/** A string as a regular expression that matches it literally. */
+function literally(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * On the Tower page: the row of `ws`'s request titled `title`, by its fold control, which names the request
+ * open or folded (Issue #2459: an open row's card says its words, not the row).
+ */
 export function requestRow(page: Page, ws: Workspace, title: string): Locator {
   return page.locator('#machine-tab-panel-decisions li.codev-machine-request')
     .filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ws.name }) })
-    .filter({ has: page.locator('.codev-machine-decision__question', { hasText: title }) });
+    .filter({ has: page.getByRole('button', { name: new RegExp(`^(Show|Hide) ${literally(ws.name)}'s request: .*${literally(title)}`) }) });
 }
 
 /** Open a request's row in place (a lone one may have opened itself), and return its card. */
