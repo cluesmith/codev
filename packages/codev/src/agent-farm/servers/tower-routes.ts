@@ -3047,6 +3047,14 @@ function saveTabMessage(to: MessageRecipient, fromWorkspace: string, message: st
 }
 
 /**
+ * Spec 2496: save a line to one of a workspace's architects as the owner's own, from its Attention tab, as the
+ * routes save the lines of the owner's presses. For the dated-return sweep, which offers it through the drainer.
+ */
+export function saveAttentionTabLine(workspacePath: string, architect: string, message: string): void {
+  saveTabMessage(tabArchitect(workspacePath, architect), workspacePath, message);
+}
+
+/**
  * Offer a saved message to the same gated delivery `handleSend` uses; a busy line holds it for the
  * backstop, and a recipient that is not running holds it (`no-live-pty`).
  */

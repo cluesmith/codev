@@ -66,9 +66,10 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage, dropSharedBuilds, sendQuotaAlarm, stuckHeldInMemory, towerPeerReadSources } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedBuilds, saveAttentionTabLine, sendQuotaAlarm, stuckHeldInMemory, towerPeerReadSources } from './tower-routes.js';
 import { startAttentionComparer, stopAttentionComparer } from './attention/comparer.js';
 import { startFollowupDue } from './attention/followup-due.js';
+import { startIceDue } from './attention/ice-due.js';
 import { runningWorkspacePaths } from './tower-messages.js';
 import { startNotifications, stopNotifications, towerNotificationDeps } from './notifications.js';
 import { resolveProfileForSession, startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster, getMailboxDrainer, makeDeliveryPorts } from './mailbox-wiring.js';
@@ -131,6 +132,7 @@ let terminalPartialMonitorInterval: NodeJS.Timeout | null = null;
 let sessionLogSweepInterval: NodeJS.Timeout | null = null;
 let pasteImageSweepInterval: NodeJS.Timeout | null = null;
 let stopFollowupDue: (() => void) | undefined;
+let stopIceDue: (() => void) | undefined;
 
 // Observability for Issue #1047: the ring-buffer partial is kept whole (no
 // byte cap) so reconnection replay stays faithful, which means a no-newline
@@ -292,6 +294,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 4c. Stop the mailbox backstop drainer (Spec 1313) — no force-flush; held
   // rows persist in SQLite and redeliver on a clean gate after restart.
   stopFollowupDue?.();
+  stopIceDue?.();
   stopMailboxDrainer();
 
   // 4d. Spec 2296: stop comparing the Attention lists. What was last compared is in global.db.
@@ -1171,6 +1174,19 @@ async function bootSequence(): Promise<void> {
   stopFollowupDue = startFollowupDue(getGlobalDb(), {
     running: runningWorkspacePaths,
     mayNotify: (workspacePath, architect) => workspaceCopyOf(workspacePath) === null && getArchitectByName(workspacePath, architect) !== null,
+    queued: (workspacePath, architect) => {
+      followupDelivery.onHeldStateChange(workspacePath);
+      void getMailboxDrainer().scheduleDrain(workspacePath, architect);
+    },
+    warn: (message) => log('WARN', message),
+  });
+
+  // Spec 2496: items put on ice until a date come back at it, each with its one line, after startup too.
+  stopIceDue = startIceDue(getGlobalDb(), {
+    running: runningWorkspacePaths,
+    isCopy: (workspacePath) => workspaceCopyOf(workspacePath) !== null,
+    architects: (workspacePath) => getArchitects(workspacePath).map((architect) => architect.name),
+    save: saveAttentionTabLine,
     queued: (workspacePath, architect) => {
       followupDelivery.onHeldStateChange(workspacePath);
       void getMailboxDrainer().scheduleDrain(workspacePath, architect);
