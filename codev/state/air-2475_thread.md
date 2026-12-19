@@ -40,3 +40,7 @@ Tests run 50470470893, and CLI Integration run 50470470892 all target that
 head. CLI Integration succeeded. The GitHub API secondary rate limit
 interrupted status reads for the remaining runs; this is not a test result.
 No approval or merge until all checks are confirmed green.
+
+Confirmed all three runs green on 1fea4e726, including the rerun of Dashboard
+E2E after #2474. Architect relayed the owner's merge decision; proceeding via
+Porch, with merge contingent on CLEAR for the exact final head.
