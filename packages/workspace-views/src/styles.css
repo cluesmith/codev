@@ -963,7 +963,7 @@ a.attention-row {
 }
 
 /* Size the card controls, not inline links or buttons supplied by a host. */
-.decisions-card button:is(.decisions-choice, .decisions-submit-btn, .decisions-ask-btn, .decisions-discard-btn, .decisions-thread-fold) {
+.decisions-card button:is(.decisions-submit-btn, .decisions-ask-btn, .decisions-discard-btn, .decisions-thread-fold) {
   min-width: 44px;
   min-height: 44px;
 }

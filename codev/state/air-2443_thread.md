@@ -225,3 +225,7 @@ run for its code.
 Integrated main at ca7417efd after #2467 and #2463. Resolved RequestCard and
 Thread conflicts by preserving the accessible single-drawn-title behavior for
 requests and main’s separate follow-up title, metadata, and thread.
+
+Dashboard E2E on b289741 caught the scoped button rule overriding the
+choice minimum (44px versus required >=48px at 390 and 1440). Choices
+now use their own 56px rule exclusively; no test was weakened.
