@@ -208,3 +208,10 @@ failure was not flaky: attentionPalette.test.ts asserted the exact
 unqualified selector; updated the assertion to require the xterm
 exception. Also fixed a duplicate binding in the Playwright scenario's
 keyboard-open path.
+
+The desktop stuck-session browser scenario passed after keyboard activation
+of Open: xterm's helper textarea takes focus and matches `:focus-visible`.
+Chromium reports its native `auto` outline, with no 2px Attention offset.
+The regression checks for the absence of the extra Attention ring, rather
+than suppressing native focus treatment. The held-draft phone check also
+passed after the main integration.

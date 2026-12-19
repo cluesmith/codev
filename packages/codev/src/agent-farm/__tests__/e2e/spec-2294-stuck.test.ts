@@ -821,7 +821,8 @@ for (const viewport of [PHONE, WIDE]) {
             const input = session.terminal.locator('.xterm-helper-textarea');
             await expect(input).toBeFocused();
             await expect(session.terminal.locator('.xterm-helper-textarea:focus-visible')).toBeFocused();
-            await expect(input).toHaveCSS('outline-style', 'none');
+            // Keep the browser's own focus treatment, not Attention's offset ring.
+            await expect(input).not.toHaveCSS('outline-offset', '2px');
           }
           // Opened on a full screen, the dialog's choices and its last row are in sight with no scrolling.
           await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
