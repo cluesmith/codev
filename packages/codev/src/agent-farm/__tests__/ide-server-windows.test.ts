@@ -171,7 +171,8 @@ describe('buildIdeServerEnv on Windows', () => {
   it('POSIX: unchanged', () => {
     forceHostPlatform('linux');
     const nodeDir = path.dirname(process.execPath);
-    expect(buildIdeServerEnv({ PATH: '/usr/bin' }).PATH).toBe(`${nodeDir}${path.delimiter}/usr/bin`);
+    // A base entry that is never Node's own directory (node may well be /usr/bin/node).
+    expect(buildIdeServerEnv({ PATH: '/opt/not-node/bin' }).PATH).toBe(`${nodeDir}${path.delimiter}/opt/not-node/bin`);
   });
 });
 
