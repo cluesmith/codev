@@ -309,3 +309,30 @@
   exception as a rejection. Reproduced all seven locally. Fixed by mocking only delivery and keeping
   the actual exports. WebSocket + line-channel: 112 passed; stopped-line suite: 27 passed; rebuilt
   after the main merge successfully.
+
+## HANDOVER 19 Dec
+
+- Porch: ASPIR 2414, phase `verify`, gate `verify-approval` pending, PR #2457. The historical
+  PR-gate approval is not approval of the revised head. Do not approve, run SC12, or merge.
+  The architect will review the head and bring it to the owner; follow porch only on a fresh
+  explicit decision relayed by the architect.
+- Last tested head `93d0d46a4` (includes main `8af7d0dd5` via merge `de1848f5d`):
+  all 11 PR checks passed, including Unit Tests; dashboard-e2e run 50470729246 confirmed
+  successful on that exact SHA. This handover is the only change after that tested head;
+  verify checks on the newly pushed head before reporting it clear.
+- Architect's review: `44617f291` answers all three findings: (1) require `sentWhile === 'idle'`
+  and reject `needs-input` at send even if idle later, with test; (2) correct the shared Wire,
+  settled-reading and Keys bullets in arch.md; (3) reproduce and fix the 1,000-character final
+  @-word case by measuring the actual framed text, with regression test.
+- Earlier Unit Tests red on `44617f291`: seven WebSocket line tests returned `rejected`
+  instead of `written` because their whole-module delivery mock omitted `lineTextForBox`.
+  Reproduced locally, corrected the mock in `93d0d46a4`; 112 WebSocket/line-channel and 27
+  stopped-line local tests passed, and the final code head's Unit Tests check passed.
+- Owner main-426: SC12 skipped; recorded above and in PR body (verified via GitHub). The
+  real-Codex send/reply, steer, Stop, image, refusal, and early interruption reporter premise
+  remain unverified. Do not touch any Codex home. No gate was approved on the new head.
+- No substantive work remains unpushed after this handover is pushed. Untracked builder launch
+  and resume files and .claude/hooks/ are session machinery, intentionally untouched. The
+  private scratch workspace and agent-farm directory were made but not used by this builder.
+- GitHub checking limits communicated by the architect: at least three minutes between checks,
+  no watch loops. Await further direction on gate and merge; nothing was merged.
