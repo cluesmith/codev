@@ -1,6 +1,6 @@
 /**
- * What `afx machine`, `afx machine agents` and `afx machine decisions` print for a person (Spec 2041;
- * Spec 2125 section 7). Pure: each takes its report and returns lines.
+ * What `afx machine`, `afx machine agents`, `afx machine decisions` and `afx machine quota` print for a
+ * person (Spec 2041; Spec 2125 section 7; Issue #2452). Pure: each takes its report and returns lines.
  *
  * {@link renderMachineStatus} prints the local machine report and a `machine` read alike: a read
  * leaves some of the report's fields out (reasons a harness or the OS gave, which can carry an
@@ -9,6 +9,7 @@
  */
 
 import type {
+  AllTowersReadOutcome,
   DecisionRequest,
   DecisionsFileProblem,
   MachineLoad,
@@ -21,6 +22,9 @@ import type {
   PeerDecisionItem,
   PeerDecisionsRead,
   PeerDecisionsWorkspace,
+  PeerQuotaHarness,
+  PeerQuotaRead,
+  PeerQuotaWindow,
   PeerReadRemote,
   StuckTerminal,
 } from '@cluesmith/codev-types';
@@ -245,10 +249,19 @@ function builderLine(b: PeerAgentsBuilder): string {
   return `${b.id}: ${parts.join(', ')}`;
 }
 
+/** Issue #2449: a stuck agent's cause, as the reader words the identifier the read carries. */
+const STUCK_CAUSE_WORDS: Readonly<Record<string, string>> = {
+  screen: 'at a screen only a person answers',
+  asks: 'asks for a person',
+  'no-input-box': 'shows no input box',
+  'messages-held': 'its messages are held',
+};
+
 /**
  * The `agents` read as lines for a person: the builders waiting at a human gate first, under
- * "Waiting at a gate", then the agents that need a person (Issue #2191), under "Needs a person",
- * then each workspace with its architects and builders. Pure.
+ * "Waiting at a gate", then the agents that need a person (Issue #2191), under "Needs a person", then
+ * the agents Tower lists as stuck (Issue #2449), under "Stuck" when there are any, then each workspace
+ * with its architects and builders. Pure.
  */
 export function renderMachineAgents(read: PeerAgentsRead): string[] {
   const lines: string[] = ['Waiting at a gate'];
@@ -274,6 +287,21 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
     lines.push(`  ${w.name}: ${kind} ${name}: ${describePeerNeedsInput(agentState.needsInput)}, since ${ago(agentState.since)}`);
   }
   if (needs === 0) lines.push('  none');
+
+  // Issue #2449: the agents Tower lists as stuck, worded here from the cause's identifier. Shown only
+  // when one is: a Tower older than #2449 sends none, so "none" here could not be told from it.
+  const stuck: string[] = [];
+  for (const w of read.workspaces) {
+    const agents = [
+      ...w.architects.map((a) => ({ kind: 'architect', name: a.name, stuck: a.stuck })),
+      ...w.builders.map((b) => ({ kind: 'builder', name: b.id, stuck: b.stuck })),
+    ];
+    for (const { kind, name, stuck: item } of agents) {
+      if (item === undefined) continue;
+      stuck.push(`  ${w.name}: ${kind} ${name}: ${STUCK_CAUSE_WORDS[item.cause] ?? item.cause}, since ${ago(item.since)}`);
+    }
+  }
+  if (stuck.length > 0) lines.push('', 'Stuck', ...stuck);
 
   lines.push('');
   lines.push('Workspaces');
@@ -354,7 +382,8 @@ function requestState(request: DecisionRequest & { setAside: boolean }): string 
 /**
  * The `decisions` read as lines for a person: each workspace's open items, its question, its
  * ruling, its recommended word and its Impact line, and on this Tower its requests, under how many wait on the owner (Spec 2209: the count every
- * other place gives), and its Decisions file's problems (Issue #2437). Pure.
+ * other place gives), and its Decisions file's problems (Issue #2437); when Tower first saw each item, and the
+ * owner's recent answers in their own words (Issue #2449). Pure.
  */
 export function renderMachineDecisions(read: AttentionRead): string[] {
   const lines: string[] = ['Attention'];
@@ -376,10 +405,18 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
     for (const item of w.items ?? []) {
       lines.push(`    ${coded(item.code, `${item.id}: ${item.question}`)}`);
       const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;
-      lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}`);
+      // Issue #2449: Tower's own record of when it first saw the item; absent from an older Tower.
+      const seen = typeof item.firstSeenAt === 'string' ? `, first seen ${ago(item.firstSeenAt)}` : '';
+      lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}${seen}`);
       // Issue #2435: absent from a Tower older than it, and then not shown.
       if (typeof item.recommended === 'string' && item.recommended !== '') lines.push(`      recommended: ${item.recommended}`);
       if (typeof item.impact === 'string') lines.push(`      impact: ${item.impact}`);
+    }
+    // Issue #2449: your recent answers in your own words, newest first; absent from an older Tower.
+    for (const answer of w.ownWords ?? []) {
+      const heading = answer.question === null ? '' : `: ${answer.question}`;
+      const word = answer.word === null ? '' : ` (${answer.word})`;
+      lines.push(`    your words on ${answer.id}${heading}${word}, ${ago(answer.answeredAt)}`, `      ${answer.words}`);
     }
     for (const request of requests) {
       const tracked = request.trackedAt === undefined ? '' : ' (tracked)';
@@ -390,5 +427,92 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
     }
     if (w.requests === null) lines.push('    its requests could not be read: it stopped meanwhile');
   }
+  return lines;
+}
+
+// ---------------------------------------------------------------------------
+// afx machine quota (Issue #2452)
+// ---------------------------------------------------------------------------
+
+/** A quota reader's state, in words: the read carries no reason, so each state says what it means. */
+const QUOTA_STATE_WORDS: Readonly<Record<PeerQuotaHarness['state'], string>> = {
+  read: 'read',
+  reading: 'reading: no reading has finished yet',
+  stale: 'stale: the sign-in has lapsed; the last reading is kept',
+  refused: 'refused: the provider would not answer',
+  changed: "changed: the provider's answer is of a shape Codev cannot read",
+  'signed-out': 'signed out',
+  unavailable: 'unavailable: there is no account quota to read',
+  unreadable: 'unreadable: Tower could not read it',
+  off: "off: the Tower's quota reading is turned off (tower.quotaCalls)",
+};
+
+/** "42%", "42.5%": a share as the providers give it, to a tenth. */
+function percent(share: number): string {
+  return `${Number.isInteger(share) ? share : share.toFixed(1)}%`;
+}
+
+function quotaWindowLine(w: PeerQuotaWindow): string {
+  const used = w.usedPercent === null ? 'no window open' : `${percent(w.usedPercent)} used`;
+  return `${w.label}: ${used}${w.resetsAt === null ? '' : `, resets ${w.resetsAt}`}`;
+}
+
+/**
+ * The `quota` read for a person: each harness's state, and each account Tower holds a reading for,
+ * current first, by its key, with when it was read and each window's share used and reset time.
+ */
+export function renderMachineQuota(read: PeerQuotaRead): string[] {
+  const lines: string[] = ['Quota'];
+  if (read.harnesses.length === 0) lines.push('  no harnesses');
+  for (const h of read.harnesses) {
+    const next = h.nextTryAt === null ? '' : `; next try at ${h.nextTryAt}`;
+    lines.push(`  ${h.harness.padEnd(9)} ${QUOTA_STATE_WORDS[h.state]}${next}`);
+    for (const account of h.accounts) {
+      const key = account.accountKey === null ? 'account (no key: the provider names none)' : `account ${account.accountKey}`;
+      lines.push(`    ${key}${account.current ? ' (current)' : ''}, read ${ago(account.asOf)}`);
+      for (const group of account.groups) {
+        const indent = group.name === null ? '      ' : '        ';
+        if (group.name !== null) lines.push(`      ${group.name}`);
+        if (group.windows.length === 0) lines.push(`${indent}no windows`);
+        for (const w of group.windows) lines.push(`${indent}${quotaWindowLine(w)}`);
+      }
+    }
+  }
+  return lines;
+}
+
+// ---------------------------------------------------------------------------
+// afx machine --all-towers (Issue #2451)
+// ---------------------------------------------------------------------------
+
+/** One Tower's outcome and rendered lines for `renderAllTowersRead`. */
+export interface AllTowersRenderEntry {
+  tower: string;
+  self: boolean;
+  outcome: AllTowersReadOutcome;
+  reason: string | null;
+  remedy: string | null;
+  /** The rendered lines of the read when `outcome` is `read`; empty otherwise. */
+  lines: string[];
+}
+
+/**
+ * Multi-Tower read output for a person (Issue #2451): one block per Tower, separated by a blank
+ * line (this Tower first, then by name). A Tower that was not read says so in one line with its
+ * remedy. Pure.
+ */
+export function renderAllTowersRead(entries: readonly AllTowersRenderEntry[]): string[] {
+  const lines: string[] = [];
+  entries.forEach((entry, index) => {
+    if (index > 0) lines.push('');
+    const label = entry.self ? `${entry.tower} (this Tower)` : entry.tower;
+    if (entry.outcome === 'read') {
+      lines.push(`=== ${label} ===`, ...entry.lines);
+      return;
+    }
+    const reason = entry.reason ?? entry.outcome;
+    const remedy = entry.remedy === null ? '' : `${/[.!?]$/.test(reason) ? ' ' : '. '}${entry.remedy}`;
+    lines.push(`${label}: ${entry.outcome} — ${reason}${remedy}`);
+  });
   return lines;
 }

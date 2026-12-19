@@ -39,7 +39,7 @@ export const STILL_REFUSED_LINE =
 
 /** `allow`'s confirmation at a terminal. Only `y` or `yes`, in any case, is a yes. */
 export const ALLOW_CONFIRMATION =
-  "Turn the account's coordinator back on here? It may then message every architect here and read this Tower. [y/N]";
+  "Turn the account's coordinator back on here? It may then message every architect here and read this Tower, your answers on the Attention page and each harness's quota shares included. [y/N]";
 
 /** Said when a confirmation is answered with anything but a yes. */
 export const NOTHING_CHANGED = 'Nothing was changed.';

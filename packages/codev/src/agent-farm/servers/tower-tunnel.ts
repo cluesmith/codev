@@ -17,6 +17,7 @@ import {
   AUTH_RETRY_FAILED_MARKER,
   RATE_LIMITED_FAILURE,
   STABLE_CONNECTION_MS,
+  describeTunnelClose,
   type TunnelDisplaced,
   type TunnelFlapping,
   type TunnelState,
@@ -266,7 +267,10 @@ const PEER_OPTIONS: TunnelPeerOptions = {
     reads: {
       machine: () => initializedPeerReads().machine(),
       agents: () => initializedPeerReads().agents(),
+      stuck: (workspacePaths) => initializedPeerReads().stuck(workspacePaths),
       decisions: () => initializedPeerReads().decisions(),
+      quota: () => initializedPeerReads().quota(),
+      attentionLog: (workspacePaths, since) => initializedPeerReads().attentionLog(workspacePaths, since),
       workspaceNamed: (name) => initializedPeerReads().workspaceNamed(name),
     },
     deliverWithin: (workspacePath, toAgent, ms) => deliverRemoteWithin(logToTower, workspacePath, toAgent, ms),
@@ -426,6 +430,8 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     towerId: config.tower_id,
     localPort: _deps.port,
     stableAfterMs: tunnelStableMs(),
+    // Issue #2444: one line per close, beside the state change it follows: who ended it and how.
+    onClose: (close) => _deps?.log('INFO', describeTunnelClose(close)),
     peer: {
       ...PEER_OPTIONS,
       remoteMessaging: () => {

@@ -66,6 +66,12 @@ export interface TunnelClientOptions {
    * Absent: {@link STABLE_CONNECTION_MS}. Only a test Tower sets its own (`AF_TEST_TUNNEL_STABLE_MS`).
    */
   stableAfterMs?: number;
+  /**
+   * Issue #2444: told once for each socket that opened (its sign-in sent) when it ends, after the
+   * next try is scheduled: who ended it, how, and when the next try is. Tower logs it with
+   * `describeTunnelClose`.
+   */
+  onClose?: (close: TunnelClose) => void;
   /** @deprecated Use serverUrl protocol (ws:// vs wss://) instead */
   tunnelPort?: number;
   /** @deprecated No longer needed — WebSocket handles TLS via wss:// */
@@ -377,6 +383,72 @@ export const AUTH_RETRY_FAILED_MARKER = 'half-open retry failed';
  * has carried traffic both ways.
  */
 export const STABLE_CONNECTION_MS = 60_000;
+
+/**
+ * Issue #2444: the loss of a connection that had lasted STABLE_CONNECTION_MS is no failed attempt,
+ * so the first try goes at once, within this spread: enough that the Towers one service release
+ * drops do not all arrive in the same instant. If it fails, the back-off curve goes on from there.
+ */
+export const IMMEDIATE_RETRY_SPREAD_MS = 300;
+
+/** The code `ws` reports for a socket that ended with no close frame; never sent in one (RFC 6455, 7.4.1). */
+const NO_CLOSE_FRAME_CODE = 1006;
+
+/** A far side's "try again later" (RFC 6455, 7.4.1): never answered with the immediate try (issue #2444). */
+export const TRY_AGAIN_LATER_CLOSE_CODE = 1013;
+
+/**
+ * Issue #2444: who ended a tunnel connection. `far side`: the socket closed without this side
+ * asking (the service, or something on the path), with the close code and sanitized reason text
+ * that arrived. `this side`: this Tower ended it, for `cause`. `socket error`: neither side closed
+ * it; the socket failed (the `ws` error event), with its sanitized `error`.
+ */
+type TunnelEnd =
+  | { by: 'far side'; code: number; reason: string }
+  | { by: 'this side'; cause: string }
+  | { by: 'socket error'; error: string };
+
+/** Issue #2444: when a socket opened (its sign-in sent) and its last pong arrived. */
+interface OpenedSocket {
+  at: number;
+  lastPongAt: number | null;
+}
+
+/**
+ * Issue #2444: how one tunnel connection ended, for the line Tower logs per close. Only a socket
+ * that opened has one. It carries no token, key or account detail.
+ */
+export type TunnelClose = TunnelEnd & {
+  /** Since the socket opened. */
+  livedMs: number;
+  /** Since this connection's last pong; null when none arrived. */
+  lastPongAgoMs: number | null;
+  /** Until the next try; null when none is scheduled (a stop, a parked client). */
+  nextTryInMs: number | null;
+  /** The next try is the one made at once after a connection that had lasted. */
+  immediate: boolean;
+};
+
+function span(ms: number): string {
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  const s = Math.round(ms / 1000);
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+}
+
+/** Issue #2444: the Tower log's line for one close. */
+export function describeTunnelClose(close: TunnelClose): string {
+  const how = close.by === 'far side'
+    ? `closed by the far side: code ${close.code}${close.reason ? ` "${close.reason}"` : ''}, ${close.code === NO_CLOSE_FRAME_CODE ? 'no close frame arrived' : 'close frame arrived'}`
+    : close.by === 'socket error'
+      ? `ended by a socket error: ${close.error}`
+      : `closed by this side: ${close.cause}`;
+  const pong = close.lastPongAgoMs === null ? 'no pong on it' : `last pong ${span(close.lastPongAgoMs)} ago`;
+  const next = close.nextTryInMs === null
+    ? 'no next try scheduled'
+    : close.immediate ? `next try at once (in ${close.nextTryInMs} ms)` : `next try in ${span(close.nextTryInMs)}`;
+  return `Tunnel ${how}; lived ${span(close.livedMs)}, ${pong}; ${next}`;
+}
 
 /** Sign-ins closed in a row within STABLE_CONNECTION_MS before the link counts as flapping: one is a blip. */
 export const FLAPPING_AFTER_CLOSES = 2;
@@ -847,6 +919,10 @@ export class TunnelClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   /** When `reconnectTimer` fires (epoch ms); null while none is pending. */
   private nextAttemptAt: number | null = null;
+  /** Issue #2444: the pending attempt is the one made at once after a connection that had lasted. */
+  private nextAttemptImmediate = false;
+  /** Issue #2444: when the current socket opened and its last pong arrived; null until it opens. */
+  private opened: OpenedSocket | null = null;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
   /** Pending while the current connection is younger than STABLE_CONNECTION_MS (issue #2180). */
   private stableTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1029,6 +1105,7 @@ export class TunnelClient {
     this.destroyed = true;
     this.clearReconnectTimer();
     this.stopHeartbeat();
+    const opened = this.opened;
     const closed = this.closeSocket();
     // Disconnected on purpose: not a flap, not displaced, and no record of either for listeners.
     this.flapCloses = 0;
@@ -1038,6 +1115,7 @@ export class TunnelClient {
     this.clearCurveHoldTimer();
     this.setState('disconnected', 'disconnect() called');
     this.lastFailure = null;
+    this.reportClose(opened, { by: 'this side', cause: 'disconnected on purpose' });
     return closed;
   }
 
@@ -1130,6 +1208,7 @@ export class TunnelClient {
       this.reconnectTimer = null;
     }
     this.nextAttemptAt = null;
+    this.nextAttemptImmediate = false;
   }
 
   /** Run `attempt` after `delay`, replacing any pending attempt, and say when (`getNextAttemptAt`). */
@@ -1139,6 +1218,7 @@ export class TunnelClient {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.nextAttemptAt = null;
+      this.nextAttemptImmediate = false;
       attempt();
     }, delay);
   }
@@ -1195,19 +1275,43 @@ export class TunnelClient {
    * a WebSocket an `error` is always followed by a `close`, making that
    * arbitrary. Unified on increment-first (what the majority of paths already
    * did); the error path's first retry moves ~1.5s → ~2.5s.
+   *
+   * `immediate` (issue #2444): only the close of a connection that had lasted asks for it. It
+   * changes the delay alone, to within IMMEDIATE_RETRY_SPREAD_MS, and every guard above decides
+   * first. The counter is left as the caller set it, so a failed try goes on along the curve.
    */
-  private scheduleReconnect(): void {
+  private scheduleReconnect({ immediate = false }: { immediate?: boolean } = {}): void {
     if (this.destroyed) return;
     if (this.displacedSince !== null) {
       this.scheduleDisplacedRetry();
       return;
     }
     if (this.isParked()) return;
-    this.setReconnectTimer(calculateBackoff(this.consecutiveFailures), () => {
+    const delay = immediate ? Math.floor(Math.random() * IMMEDIATE_RETRY_SPREAD_MS) : calculateBackoff(this.consecutiveFailures);
+    this.setReconnectTimer(delay, () => {
       if (!this.destroyed && !this.isParked()) {
         this.doConnect();
       }
     });
+    this.nextAttemptImmediate = immediate;
+  }
+
+  /** Issue #2444: one close line for a socket that opened, once its next try (if any) is scheduled. */
+  private reportClose(opened: OpenedSocket | null, end: TunnelEnd): void {
+    const onClose = this.options.onClose;
+    if (opened === null || !onClose) return;
+    const now = Date.now();
+    try {
+      onClose({
+        ...end,
+        livedMs: now - opened.at,
+        lastPongAgoMs: opened.lastPongAt === null ? null : now - opened.lastPongAt,
+        nextTryInMs: this.nextAttemptAt === null ? null : this.nextAttemptAt - now,
+        immediate: this.nextAttemptImmediate,
+      });
+    } catch {
+      // A listener's fault is not the tunnel's.
+    }
   }
 
   /**
@@ -1239,7 +1343,10 @@ export class TunnelClient {
     }
   }
 
-  private cleanup(): void {
+  /** Returns when the socket it ends had opened, and its last pong, for the close line (issue #2444). */
+  private cleanup(): OpenedSocket | null {
+    const opened = this.opened;
+    this.opened = null;
     this.stopHeartbeat();
     this.clearConnectTimeout();
 
@@ -1278,6 +1385,7 @@ export class TunnelClient {
     if (ws && ws.readyState !== WebSocket.CLOSED) {
       ws.close();
     }
+    return opened;
   }
 
   private startHeartbeat(ws: WebSocket): void {
@@ -1299,16 +1407,18 @@ export class TunnelClient {
       this.pongTimeout = setTimeout(() => {
         if (!this.pongReceived && ws === this.ws) {
           console.warn('Tunnel heartbeat: pong timeout, reconnecting');
-          this.cleanup();
+          const opened = this.cleanup();
           this.consecutiveFailures++;
           this.setState('disconnected', `heartbeat pong timeout after ${PONG_TIMEOUT_MS}ms`);
           this.scheduleReconnect();
+          this.reportClose(opened, { by: 'this side', cause: `no pong within ${PONG_TIMEOUT_MS} ms` });
         }
       }, PONG_TIMEOUT_MS);
     }, PING_INTERVAL_MS);
 
     ws.on('pong', () => {
       this.pongReceived = true;
+      if (this.opened && ws === this.ws) this.opened.lastPongAt = Date.now();
       if (this.pongTimeout) {
         clearTimeout(this.pongTimeout);
         this.pongTimeout = null;
@@ -1370,10 +1480,11 @@ export class TunnelClient {
       this.connectTimeout = null;
       if (ws !== this.ws || this.state !== 'connecting') return;
       console.warn(`Tunnel: connect attempt timed out after ${CONNECT_TIMEOUT_MS}ms, retrying`);
-      this.cleanup();
+      const opened = this.cleanup();
       this.consecutiveFailures++;
       this.setState('disconnected', `connect timeout after ${CONNECT_TIMEOUT_MS}ms`);
       this.scheduleReconnect();
+      this.reportClose(opened, { by: 'this side', cause: `connect attempt timed out after ${CONNECT_TIMEOUT_MS} ms` });
     }, CONNECT_TIMEOUT_MS);
 
     ws.on('open', () => {
@@ -1383,14 +1494,20 @@ export class TunnelClient {
     ws.on('error', (err: Error) => {
       // Ignore events from stale WebSockets (e.g. after disconnect + reconnect)
       if (ws !== this.ws) return;
-      this.handleConnectionError(err);
+      this.handleConnectionError(err, { socketError: true });
     });
 
     ws.on('close', (code: number, reasonBuf: Buffer) => {
       // Ignore events from stale WebSockets (e.g. after disconnect + reconnect)
       if (ws !== this.ws) return;
       if (this.state === 'connected' || this.state === 'connecting') {
-        const detail = reasonBuf?.length ? `: ${sanitizeRemoteDetail(reasonBuf.toString())}` : '';
+        // Issue #2444: a connection that had lasted (its stable timer fired, the flapping rule's own
+        // boundary), read before setState clears the timer. A far side that asks to be tried later
+        // (1013) is answered on the curve, as before.
+        const atOnce = this.state === 'connected' && this.stableTimer === null && code !== TRY_AGAIN_LATER_CLOSE_CODE;
+        const reasonText = reasonBuf?.length ? sanitizeRemoteDetail(reasonBuf.toString()) : '';
+        const end = { by: 'far side', code, reason: reasonText } as const;
+        const detail = reasonText ? `: ${reasonText}` : '';
         // Load-bearing (issue #2161): cleanup() runs here, synchronously, inside this same
         // 'close' event. The duplex from createWebSocketStream delivers EOF a tick after it;
         // were the h2 session still alive then, Node would auto-end the socket under it
@@ -1400,7 +1517,7 @@ export class TunnelClient {
         // is a race on every Node measured, and recent releases lose it often; tearing down
         // here closes it. Deferring this teardown (a timer, an await, a later event) reopens
         // it. bugfix-2161-tunnel-teardown.test.ts pins it.
-        this.cleanup();
+        const opened = this.cleanup();
         // Issue #2180: the service replaced this connection with another Tower's sign-in under
         // the same registration. Reconnecting at once would displace that Tower in turn, so
         // retry on the slow curve only. The stale guard above keeps a close on a socket already
@@ -1409,11 +1526,15 @@ export class TunnelClient {
           this.displacedSince ??= Date.now();
           this.setState('displaced', `another Tower signed in with this registration (code ${code}: ${DISPLACED_CLOSE_REASON})`);
           this.scheduleDisplacedRetry();
+          this.reportClose(opened, end);
           return;
         }
         this.consecutiveFailures++;
         this.setState('disconnected', `websocket closed (code ${code}${detail})`);
-        this.scheduleReconnect();
+        // Issue #2444: losing a working connection is no failed attempt; waiting the curve's first
+        // step after it only lengthened the outage. One immediate try per connection that lasted.
+        this.scheduleReconnect({ immediate: atOnce });
+        this.reportClose(opened, end);
       }
     });
   }
@@ -1421,6 +1542,7 @@ export class TunnelClient {
   private onWsOpen(ws: WebSocket): void {
     // Ignore a stale socket (e.g. one the connect watchdog already tore down)
     if (ws !== this.ws) return;
+    this.opened = { at: Date.now(), lastPongAt: null };
 
     // Send JSON auth message (TICK-001 protocol). Its `peer` field (Spec 1967) states the
     // protocol and the switch as it stands now, so every reconnect announces the switch
@@ -1519,7 +1641,8 @@ export class TunnelClient {
   }
 
   private handleAuthError(reason: string): void {
-    this.cleanup();
+    const opened = this.cleanup();
+    const end = { by: 'this side', cause: `sign-in refused (${sanitizeRemoteDetail(reason)})` } as const;
     this.consecutiveFailures++;
 
     if (reason === 'invalid_api_key' && this.hasConnected) {
@@ -1528,6 +1651,7 @@ export class TunnelClient {
       // newer registration (Issue #1871). Retrying cannot succeed, so stop.
       this.clearReconnectTimer();
       this.setState('deregistered', 'auth rejected: invalid_api_key after a successful connection');
+      this.reportClose(opened, end);
       return;
     }
 
@@ -1551,6 +1675,7 @@ export class TunnelClient {
       // Circuit breaker: park, but half-open on a long interval (#1372) so a
       // misclassified auth error during a network blip isn't a permanent outage.
       this.scheduleAuthRetry();
+      this.reportClose(opened, end);
       return;
     }
 
@@ -1568,6 +1693,7 @@ export class TunnelClient {
     } else {
       this.scheduleReconnect();
     }
+    this.reportClose(opened, end);
   }
 
   /**
@@ -1584,14 +1710,17 @@ export class TunnelClient {
     });
   }
 
-  private handleConnectionError(err: Error): void {
-    this.cleanup();
+  /** `socketError`: from the socket's own `error` event, not this side refusing what arrived (issue #2444). */
+  private handleConnectionError(err: Error, { socketError = false }: { socketError?: boolean } = {}): void {
+    const opened = this.cleanup();
     if (this.isParked()) return; // Don't override circuit breaker
     this.consecutiveFailures++;
     // Choke point: some errors originate from the relay (e.g. `ws`'s
     // "Unexpected server response: <status>"), so sanitize here too.
-    this.setState('disconnected', `connection error: ${sanitizeRemoteDetail(err.message)}`);
+    const error = sanitizeRemoteDetail(err.message);
+    this.setState('disconnected', `connection error: ${error}`);
     this.scheduleReconnect();
+    this.reportClose(opened, socketError ? { by: 'socket error', error } : { by: 'this side', cause: `connection error: ${error}` });
   }
 
   private startH2Server(ws: WebSocket, session: TunnelSession): void {

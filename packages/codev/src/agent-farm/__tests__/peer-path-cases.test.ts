@@ -59,7 +59,7 @@ describe('shared path spellings', () => {
     for (const target of ['/api/machine-shells', '/api/machine-shells/0b1c']) {
       expect(isUnderPeerEntryPath(target)).toBe(false);
     }
-    expect([...PEER_READ_NAMES]).toEqual(['machine', 'agents', 'decisions']);
+    expect([...PEER_READ_NAMES]).toEqual(['machine', 'agents', 'decisions', 'quota']);
   });
 
   it('Issue #2395: the machine\'s image upload is not under the entry point, and no read of another Tower names it', () => {

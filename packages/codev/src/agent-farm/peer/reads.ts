@@ -1,8 +1,8 @@
 /**
- * The three reads of a Tower (Spec 2125 section 6), both halves in one module so they cannot drift:
+ * The reads of a Tower (Spec 2125 section 6; `quota`, Issue #2452), both halves in one module so they cannot drift:
  *
- * - **The receiving Tower's projection.** {@link projectMachine}, {@link projectAgents} and
- *   {@link projectDecisions} fill section 6's fields one by one from the local reads, then bound
+ * - **The receiving Tower's projection.** {@link projectMachine}, {@link projectAgents},
+ *   {@link projectDecisions} and {@link projectQuota} fill section 6's fields one by one from the local reads, then bound
  *   every value by {@link PEER_READ_RULES} and put the entries in their order. The same projection
  *   answers this Tower's own `GET /api/peer/read` and a peer, so the two shapes are one.
  * - **The asking Tower's check.** {@link validateReadPage} reads a page's object against the same
@@ -31,15 +31,20 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   PEER_MAX_ANSWER_BYTES,
   PEER_PROTOCOL_VERSION,
+  PEER_READ_ACCOUNT_KEY_PATTERN,
   PEER_READ_CUT_MARK,
   PEER_READ_INSTANT_PATTERN,
   PEER_READ_MAX_CURSOR_CHARS,
+  PEER_READ_MAX_OWN_WORDS,
   PEER_READ_NAMES,
+  PEER_READ_OWN_WORDS_MAX_AGE_MS,
   PEER_READ_RULES,
   PEER_READ_SCREEN_PATTERN,
   PEER_READ_STRING_BOUNDS,
+  PEER_READ_STUCK_CAUSES,
   type MachineAgentsReport,
   type MachineDecisionsReport,
+  type MachineHarnessQuota,
   type MachineStatus,
   type PeerAgentsRead,
   type PeerAgentState,
@@ -47,13 +52,17 @@ import {
   type PeerMachineAgent,
   type PeerMachineRead,
   type PeerNeedsInput,
+  type PeerQuotaRead,
+  type PeerOwnWords,
   type PeerReadName,
   type PeerReadObjects,
   type PeerReadPage,
   type PeerReadResult,
   type PeerReadRule,
   type PeerReadStringKind,
+  type PeerStuck,
   type ServedAgentState,
+  type StuckTerminal,
 } from '@cluesmith/codev-types';
 import { isRecognisedScreen, NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { impactText } from '../servers/decisions/impact.js';
@@ -66,12 +75,50 @@ export interface PeerReadSources {
   machine(): Promise<MachineStatus>;
   /** The agents read without the IDE's availability, which no read carries. */
   agents(): Promise<Pick<MachineAgentsReport, 'generatedAt' | 'workspaces'>>;
+  /**
+   * Issue #2449: the Stuck items of each of these running workspaces, one list each in their order, as
+   * Tower judges them for its Attention page, over the terminals it holds. Never the Machine Manager's.
+   */
+  stuck(workspacePaths: readonly string[]): Promise<StuckTerminal[][]>;
   decisions(): Promise<MachineDecisionsReport>;
+  /**
+   * Issue #2452: what Tower's quota readers last found, asked now (which starts a reading that is
+   * due, and never waits on one), and when it was asked.
+   */
+  quota(): Promise<{ generatedAt: string; quota: MachineHarnessQuota[] }>;
+  /**
+   * Issue #2449: what Tower's Attention log holds of each of these workspaces, one each in their order:
+   * when it first saw each item now open, and the newest rulings the Attention page wrote at or after
+   * `since` (epoch ms) that carry more than a word, at most {@link PEER_READ_MAX_OWN_WORDS}. Throws when
+   * the log cannot be read, which fails the read: never an empty record.
+   */
+  attentionLog(workspacePaths: readonly string[], since: number): AttentionLogRecord[];
   /**
    * The workspace a read's `workspace` names here, as a message's address would find it: a running
    * one first, then one on record. `null` when none answers to the name.
    */
   workspaceNamed(name: string): string | null;
+}
+
+/** Issue #2449: what the decisions read takes from Tower's Attention log of one workspace. */
+export interface AttentionLogRecord {
+  /** Epoch ms Tower first saw each item now open, by its id; an id open more than once has its earliest. */
+  firstSeen: ReadonlyMap<string, number>;
+  /** Rulings the Attention page wrote, newest first. */
+  pageRulings: readonly PageRuling[];
+}
+
+/** Issue #2449: a ruling the Attention page wrote (route `tab`), as the log keeps it. */
+export interface PageRuling {
+  itemId: string;
+  /** The item's heading as the log last recorded it; '' when the heading is the id alone. */
+  title: string;
+  /** The option its first line names; null when it names none. */
+  word: string | null;
+  /** Everything under the word line, as the page wrote it. */
+  text: string;
+  /** Epoch ms the log recorded it. */
+  at: number;
 }
 
 // ===========================================================================
@@ -92,6 +139,7 @@ export function fitsReadString(kind: PeerReadStringKind, text: string): boolean 
   const length = lengthOf(text, bound.unit);
   if (length < bound.min || length > bound.max || holdsExcludedCodePoint(text)) return false;
   if (kind === 'screen') return PEER_READ_SCREEN_PATTERN.test(text);
+  if (kind === 'account-key') return PEER_READ_ACCOUNT_KEY_PATTERN.test(text);
   return kind !== 'instant' || (PEER_READ_INSTANT_PATTERN.test(text) && namesARealTime(text));
 }
 
@@ -352,35 +400,62 @@ function noneIfEmpty(text: string): string | null {
   return text === '' ? null : text;
 }
 
-/** The `agents` read of `report`: section 6's fields, bounded and ordered, narrowed to one workspace when given. */
+/**
+ * Issue #2449: an agent's Stuck item as the read carries it, its cause and since when, as a field to
+ * spread: none when Tower lists no item for it, or one whose cause is not among the identifiers a read
+ * carries. An architect is matched by its name, a builder by its role id, as Tower's registry keys them:
+ * an architect's name is lowercase by rule (`validateArchitectName`), a role id is lowercased here as
+ * Tower lowercases it to find a builder.
+ */
+function stuckField(records: readonly StuckTerminal[], kind: 'architect' | 'builder', key: string | null): { stuck?: PeerStuck } {
+  if (key === null) return {};
+  const record = records.find((r) => r.kind === kind && (kind === 'architect' ? r.agent === key : r.agent.toLowerCase() === key));
+  if (record === undefined || !(PEER_READ_STUCK_CAUSES as readonly string[]).includes(record.cause)) return {};
+  return { stuck: { cause: record.cause as PeerStuck['cause'], since: record.since } };
+}
+
+/**
+ * The `agents` read of `report`: section 6's fields, bounded and ordered, narrowed to one workspace when
+ * given. With `stuck` (each running workspace's Stuck items, by its path as `report` gives it), each agent Tower
+ * lists as stuck carries its cause and since when (Issue #2449); without it, none does.
+ */
 export function projectAgents(
   report: Pick<MachineAgentsReport, 'generatedAt' | 'workspaces'>,
   workspacePath: string | null = null,
+  stuck?: ReadonlyMap<string, readonly StuckTerminal[]>,
 ): PeerReadResult {
   const raw: PeerAgentsRead = {
     generatedAt: report.generatedAt,
     workspaces: report.workspaces
       .filter((w) => within(w.path, workspacePath))
-      .map((w) => ({
-        path: w.path,
-        name: w.name,
-        running: w.running,
-        unreadable: w.error !== null,
-        architects: w.architects.map((a) => ({ name: a.name, agentState: agentStateOf(a.agentState) })),
-        builders: w.builders.map((b) => ({
-          id: b.id,
-          issueId: b.issueId,
-          protocol: noneIfEmpty(b.protocol),
-          phase: noneIfEmpty(b.phase),
-          protocolPhase: noneIfEmpty(b.protocolPhase),
-          progress: b.progress,
-          blockedGate: b.blockedGate,
-          blockedSince: b.blockedSince,
-          spawnedByArchitect: b.spawnedByArchitect,
-          pr: b.pr === null ? null : { number: b.pr.number, merged: b.pr.merged },
-          agentState: agentStateOf(b.agentState),
-        })),
-      })),
+      .map((w) => {
+        const records = stuck?.get(w.path) ?? [];
+        return {
+          path: w.path,
+          name: w.name,
+          running: w.running,
+          unreadable: w.error !== null,
+          architects: w.architects.map((a) => ({
+            name: a.name,
+            agentState: agentStateOf(a.agentState),
+            ...stuckField(records, 'architect', a.name),
+          })),
+          builders: w.builders.map((b) => ({
+            id: b.id,
+            issueId: b.issueId,
+            protocol: noneIfEmpty(b.protocol),
+            phase: noneIfEmpty(b.phase),
+            protocolPhase: noneIfEmpty(b.protocolPhase),
+            progress: b.progress,
+            blockedGate: b.blockedGate,
+            blockedSince: b.blockedSince,
+            spawnedByArchitect: b.spawnedByArchitect,
+            pr: b.pr === null ? null : { number: b.pr.number, merged: b.pr.merged },
+            agentState: agentStateOf(b.agentState),
+            ...stuckField(records, 'builder', b.roleId),
+          })),
+        };
+      }),
   };
   const { object, unlisted } = boundRead('agents', raw);
   byPath(object.workspaces);
@@ -403,39 +478,129 @@ function wordOrNull(word: string | undefined): string | null {
 }
 
 /**
+ * A text of several lines as one: each line break or tab, with the spaces around it, becomes one space.
+ * A read carries none of them (they are excluded code points: tab, line feed, carriage return, U+2028,
+ * U+2029), and removing one alone would join the words on either side.
+ */
+function oneLine(text: string): string {
+  return text.replace(/ *[\t\r\n\u2028\u2029][ \t\r\n\u2028\u2029]*/g, ' ');
+}
+
+/**
+ * Issue #2449: the owner's own words in a ruling the Attention page wrote, or null when it is a listed
+ * word alone. The page writes the word on the first line, then the comment after a blank line, or the
+ * comment alone; the log's `word` is the option the first line names. So the words are what follows the
+ * word's line, or with no word, the whole ruling.
+ */
+export function ownWordsOf(ruling: Pick<PageRuling, 'word' | 'text'>): string | null {
+  const words = (ruling.word === null ? ruling.text : ruling.text.split('\n').slice(1).join('\n')).trim();
+  return words === '' ? null : words;
+}
+
+/**
+ * Issue #2449: a workspace's own-words answers from its page rulings: newest first, none recorded before
+ * `since` (epoch ms), at most {@link PEER_READ_MAX_OWN_WORDS}.
+ */
+function ownWordsFrom(rulings: readonly PageRuling[], since: number): PeerOwnWords[] {
+  const answers: PeerOwnWords[] = [];
+  for (const ruling of [...rulings].sort((a, b) => b.at - a.at)) {
+    if (answers.length === PEER_READ_MAX_OWN_WORDS) break;
+    const words = ruling.at >= since ? ownWordsOf(ruling) : null;
+    if (words === null) continue;
+    answers.push({
+      id: ruling.itemId,
+      question: ruling.title === '' ? null : ruling.title,
+      word: wordOrNull(ruling.word ?? undefined),
+      words: oneLine(words),
+      answeredAt: new Date(ruling.at).toISOString(),
+    });
+  }
+  return answers;
+}
+
+/** Issue #2449: the earliest instant an own-words answer may have been recorded and still be read, for a read made at `generatedAt`. */
+export function ownWordsSince(generatedAt: string): number {
+  return Date.parse(generatedAt) - PEER_READ_OWN_WORDS_MAX_AGE_MS;
+}
+
+/**
  * The `decisions` read of `report`: each workspace the local read covers, and every item of its
  * `## Open` section with its question, ruling, asked time, kind, recommended word and Impact line
- * only (Issue #2435); bounded, items in file order.
+ * only (Issue #2435); bounded, items in file order. With `log` (each workspace's Attention log record,
+ * by its path as `report` gives it), each item also carries when Tower first saw it waiting, and each workspace the
+ * owner's own-words answers (Issue #2449); without it, neither is there.
  */
-export function projectDecisions(report: MachineDecisionsReport, workspacePath: string | null = null): PeerReadResult {
+export function projectDecisions(
+  report: MachineDecisionsReport,
+  workspacePath: string | null = null,
+  log?: ReadonlyMap<string, AttentionLogRecord>,
+): PeerReadResult {
+  const since = ownWordsSince(report.generatedAt);
   const raw: PeerDecisionsRead = {
     generatedAt: report.generatedAt,
     workspaces: report.workspaces
       .filter((w) => within(w.path, workspacePath))
-      .map((w) => ({
-        path: w.path,
-        name: w.name,
-        hasFile: w.hasFile,
-        items:
-          w.open === null
-            ? null
-            : w.open.items.map((item) => {
-                const kind = item.kind ?? 'decision';
-                return {
-                  id: item.id,
-                  question: item.question,
-                  currentRuling: item.currentRuling,
-                  askedAt: item.stamp?.instant ?? null,
-                  kind,
-                  recommended: RECOMMENDING_KINDS.has(kind) ? wordOrNull(item.options.find((option) => option.recommended)?.word) : null,
-                  impact: impactText(item.bodyMarkdown),
-                };
-              }),
-      })),
+      .map((w) => {
+        const record = log?.get(w.path);
+        if (log !== undefined && record === undefined) throw new Error('reads: the Attention log was not read for a workspace of the decisions read');
+        return {
+          path: w.path,
+          name: w.name,
+          hasFile: w.hasFile,
+          items:
+            w.open === null
+              ? null
+              : w.open.items.map((item) => {
+                  const kind = item.kind ?? 'decision';
+                  const firstSeen = record?.firstSeen.get(item.id);
+                  return {
+                    id: item.id,
+                    question: item.question,
+                    currentRuling: oneLine(item.currentRuling),
+                    askedAt: item.stamp?.instant ?? null,
+                    kind,
+                    recommended: RECOMMENDING_KINDS.has(kind) ? wordOrNull(item.options.find((option) => option.recommended)?.word) : null,
+                    impact: impactText(item.bodyMarkdown),
+                    ...(record === undefined ? {} : { firstSeenAt: firstSeen === undefined ? null : new Date(firstSeen).toISOString() }),
+                  };
+                }),
+          ...(record === undefined ? {} : { ownWords: ownWordsFrom(record.pageRulings, since) }),
+        };
+      }),
   };
   const { object, unlisted } = boundRead('decisions', raw);
   byPath(object.workspaces);
   return { read: 'decisions', unlisted, decisions: object };
+}
+
+/**
+ * Issue #2452: the `quota` read of what Tower's quota readers hold: each harness's state and next
+ * try, and each account's key, whether it is the current one, when it was read and its windows,
+ * bounded. The current account comes first, so a bound leaves it out last. An account's label and
+ * plan and a harness's reason are never read.
+ */
+export function projectQuota(generatedAt: string, quota: readonly MachineHarnessQuota[]): Extract<PeerReadResult, { read: 'quota' }> {
+  const raw: PeerQuotaRead = {
+    generatedAt,
+    harnesses: quota.map((h) => ({
+      harness: h.harness,
+      state: h.state,
+      nextTryAt: h.nextTryAt,
+      accounts: [...h.accounts]
+        .sort((a, b) => Number(b.current) - Number(a.current))
+        .map((a) => ({
+          accountKey: a.accountKey ?? null,
+          current: a.current,
+          asOf: a.asOf,
+          groups: a.groups.map((g) => ({
+            name: g.name,
+            windows: g.windows.map((w) => ({ label: w.label, usedPercent: w.usedPercent, resetsAt: w.resetsAt })),
+          })),
+        })),
+    })),
+  };
+  const { object, unlisted } = boundRead('quota', raw);
+  return { read: 'quota', unlisted, quota: object };
 }
 
 /** One read of this Tower, built from its sources now, narrowed to one workspace when given. */
@@ -458,14 +623,30 @@ export async function buildProjection(sources: PeerReadSources, read: PeerReadNa
   switch (read) {
     case 'machine':
       return { result: projectMachine(await sources.machine(), workspacePath), fileVersions: new Map() };
-    case 'agents':
-      return { result: projectAgents(await sources.agents(), workspacePath), fileVersions: new Map() };
+    case 'agents': {
+      const report = await sources.agents();
+      // Issue #2449: a stopped workspace's terminals are not judged (#2156); it has no agents to list.
+      const running = report.workspaces.filter((w) => w.running && within(w.path, workspacePath)).map((w) => w.path);
+      const stuck = await sources.stuck(running);
+      if (stuck.length !== running.length) throw new Error(`reads: the Stuck items came for ${stuck.length} workspaces, not the ${running.length} asked about`);
+      // Keyed by the report's own path strings, so two workspaces never share an entry.
+      const byPath = new Map(running.map((path, i) => [path, stuck[i]] as const));
+      return { result: projectAgents(report, workspacePath, byPath), fileVersions: new Map() };
+    }
     case 'decisions': {
       const report = await sources.decisions();
-      const fileVersions = new Map(
-        report.workspaces.filter((w) => within(w.path, workspacePath)).map((w) => [cleanString('path', w.path), w.open?.version ?? null] as const),
-      );
-      return { result: projectDecisions(report, workspacePath), fileVersions };
+      const listed = report.workspaces.filter((w) => within(w.path, workspacePath));
+      const fileVersions = new Map(listed.map((w) => [cleanString('path', w.path), w.open?.version ?? null] as const));
+      // Issue #2449: the decisions read covers running workspaces only (#2156), and so does the log read.
+      const records = sources.attentionLog(listed.map((w) => w.path), ownWordsSince(report.generatedAt));
+      if (records.length !== listed.length) throw new Error(`reads: the Attention log came for ${records.length} workspaces, not the ${listed.length} asked about`);
+      const log = new Map(listed.map((w, i) => [w.path, records[i]] as const));
+      return { result: projectDecisions(report, workspacePath, log), fileVersions };
+    }
+    case 'quota': {
+      // Machine-wide: it has no workspaces to narrow to.
+      const { generatedAt, quota } = await sources.quota();
+      return { result: projectQuota(generatedAt, quota), fileVersions: new Map() };
     }
   }
 }
@@ -483,7 +664,8 @@ const CURSOR_FILTER_HASH_BYTES = 8;
 const CURSOR_TAG_BYTES = 16;
 const CURSOR_PATH_PREFIX_BYTES = 96;
 const CURSOR_NAME_PREFIX_BYTES = 48;
-const CURSOR_READ_CODES: Readonly<Record<PeerReadName, number>> = { machine: 0, agents: 1, decisions: 2 };
+// `quota` is one page and has no cursor; its code is held so no other read takes it.
+const CURSOR_READ_CODES: Readonly<Record<PeerReadName, number>> = { machine: 0, agents: 1, decisions: 2, quota: 3 };
 const CURSOR_INNER_CODES = { none: 0, architect: 1, builder: 2, item: 3 } as const;
 
 /** An entry inside a workspace: an architect or builder by its order key, or a decision item by its position. */
@@ -672,6 +854,7 @@ const INNER_LISTS: Readonly<Record<PeerReadName, ReadonlyArray<InnerEntry['list'
   machine: ['agents'],
   agents: ['architects', 'builders'],
   decisions: ['items'],
+  quota: [],
 };
 
 /** The entries inside one workspace of a read, in order. */
@@ -688,6 +871,8 @@ function innerEntries(read: PeerReadName, workspace: WorkspaceJson): InnerEntry[
       const items = workspace.items as unknown[] | null;
       return items === null ? [] : items.map((item, position) => ({ list: 'items', key: { kind: 'item', position }, value: item }));
     }
+    case 'quota':
+      return [];
   }
 }
 
@@ -806,6 +991,7 @@ export function pageRead(
 ): ReadPageAnswer {
   const { result } = projection;
   const read = result.read;
+  if (read === 'quota') return wholePage(result);
   const object = (result as unknown as Record<PeerReadName, Json>)[read];
   const workspaces = object.workspaces as WorkspaceJson[];
   const start = pageStart(projection, workspaces, options.position);
@@ -882,6 +1068,18 @@ export function pageRead(
   const json = readPageJson(page);
   const bytes = utf8Bytes(json).length;
   if (bytes > PEER_MAX_ANSWER_BYTES) throw new ReadUnpageable(`reads: a page of the ${read} read came to ${bytes} bytes, over the cap`);
+  return { page, json };
+}
+
+/**
+ * Issue #2452: a read with no workspaces (`quota`) as its one page, whole, with no cursor. Its bounds
+ * keep it within one answer; one that is not throws, as any page over the cap does.
+ */
+function wholePage(result: PeerReadResult): ReadPageAnswer {
+  const page = { v: PEER_PROTOCOL_VERSION, outcome: 'answered', next: null, ...result } as PeerReadPage;
+  const json = readPageJson(page);
+  const bytes = utf8Bytes(json).length;
+  if (bytes > PEER_MAX_ANSWER_BYTES) throw new ReadUnpageable(`reads: the ${result.read} read came to ${bytes} bytes, over the cap`);
   return { page, json };
 }
 
@@ -1026,6 +1224,11 @@ function orderJoined(read: PeerReadName, object: Json): void {
  */
 export function joinReadPages(read: PeerReadName, pages: readonly PeerReadResult[]): PeerReadResult {
   if (pages.length === 0) throw new Error('reads: no page to join');
+  if (read === 'quota') {
+    // Issue #2452: one page, which the contract holds an answer to (its `next` is null).
+    if (pages.length !== 1 || pages[0].read !== read) throw new Error('reads: the quota read is one page');
+    return pages[0];
+  }
   const objects = pages.map((page) => {
     if (page.read !== read) throw new Error(`reads: a page of the ${page.read} read cannot join the ${read} read`);
     return (page as unknown as Record<PeerReadName, Json>)[read];

@@ -68,6 +68,7 @@ export function builder(id: string, extra: Partial<MachineBuilderRow> = {}): Mac
     blockedSince: null,
     spawnedByArchitect: 'main',
     worktreePath: `/repo/.builders/${id}`,
+    roleId: `builder-${id}`,
     pr: null,
     agentState: served('working'),
     lastDataAt: ago(10_000),

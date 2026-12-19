@@ -988,8 +988,13 @@ How this machine stands, in one call (Spec 2041).
 ```bash
 afx machine [--json] [-p <port>]
 afx machine --tower <tower> [--workspace <name>] [--json]
+afx machine --all-towers [--workspace <name>] [--json]
 afx machine agents [--tower <tower>] [--workspace <name>] [--json]
+afx machine agents --all-towers [--workspace <name>] [--json]
 afx machine attention [--tower <tower>] [--workspace <name>] [--json]
+afx machine attention --all-towers [--workspace <name>] [--json]
+afx machine quota [--tower <tower>] [--json]
+afx machine quota --all-towers [--json]
 ```
 
 `afx machine decisions` is the same command as `afx machine attention`, under its old name.
@@ -1036,14 +1041,15 @@ Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
 It reports numbers, not verdicts. A figure that cannot be read is shown with the reason (`null`
 and a `reason` in JSON), never as zero.
 
-**Reads, of this Tower or another of yours (Spec 2125).** Three reads, each a fixed set of fields
+**Reads, of this Tower or another of yours (Spec 2125; quota, Issue #2452).** Four reads, each a fixed set of fields
 filled one by one from Tower's own records:
 
 | Command | What it reads | Capability on the other Tower |
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
-| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words` | `read` |
-| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting), when it was asked, its kind, the recommended word (on a decision or operational item; else null) and its Impact line as plain text (null without one). The recommended word and the Impact line are printed under each item, and `--json` carries `kind`, `recommended` and `impact`; from a Tower older than these, they are absent and nothing is shown for them. Nothing else of an item's body: no Context, links, questions or answers. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, each one's code, and each Decisions file's problems, one line each, such as items written outside `## Open` that are not shown (the read between Towers carries no file problems) | `read-decisions` |
+| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words`. Then, under "Stuck" (shown only when an agent is: a Tower older than this sends none, so no section does not mean nothing is stuck there), the agents Tower lists as stuck, with the cause (one of `screen`, `asks`, `no-input-box`, `messages-held`, worded by the reader) and since when; `--json` carries each as `stuck: { cause, since }`, absent while the agent is not stuck and from a Tower older than this | `read` |
+| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting), when it was asked, its kind, the recommended word (on a decision or operational item; else null) and its Impact line as plain text (null without one). The recommended word and the Impact line are printed under each item, and `--json` carries `kind`, `recommended` and `impact`; from a Tower older than these, they are absent and nothing is shown for them. Each item also says when Tower first saw it waiting, from its own record, never the item's stamp (`firstSeenAt`; null where it has none). Under each workspace come your recent answers on the Attention page that carry your own words, a word with a note or a note alone, newest first, at most 3 and none older than 7 days (`ownWords`: `id`, `question`, `word` or null, `words`, `answeredAt`); a word alone is not one, nor a question you asked an agent or an agent's answer. Nothing else of an item's body: no Context, links, questions or answers. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, each one's code, and each Decisions file's problems, one line each, such as items written outside `## Open` that are not shown (the read between Towers carries no file problems) | `read-decisions` |
+| `afx machine quota` | Each harness's quota shares, as Tower's quota readers last found them: per harness its reader's state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`, `unreadable`, `off`) and `nextTryAt`; per account Tower holds a reading for, current first, its `accountKey`, `current`, `asOf`, and its groups and windows (`label`, `usedPercent`, `resetsAt`). The `accountKey` is 16 hex digits, the start of a SHA-256 of the provider's own account id (Claude's `accountUuid`, Codex's account id): the same on every machine signed in to that account, and naming none; null for Gemini, whose answer names no account. Never an account's address or plan, and never a reader's reason. Machine-wide (no `--workspace`) and always one answer. Asking lets a reading that is due start, within each reader's own spacing and back-off; it never waits on a provider, so asking often gives the same `asOf` back | `read` |
 
 Never read, by any of them: terminal contents, transcripts, message bodies, file contents other
 than an item's title, word, recommended word and Impact line, issue and plan titles, and any reason or error text Tower
@@ -1073,7 +1079,30 @@ points, an Impact line to 500), and a workspace whose path is longer is counted 
   capability names the command to run there: `On devvm: afx peer grant mbp --read`, or
   `On devvm: afx peer coordinator` when this Tower is the account's coordinator, which says why the
   role may not. A Tower older than
-  reads: "its Codev is probably older than remote reads. Upgrade Codev on devvm."
+  reads: "its Codev is probably older than remote reads. Upgrade Codev on devvm." A Tower older than
+  the quota read: "devvm does not know the quota read: its Codev is older than this Tower's. Upgrade
+  Codev on devvm and restart its Tower, then ask again: afx machine quota --tower devvm"
+- `--all-towers` (on `afx machine`, `afx machine agents`, `afx machine attention`, and
+  `afx machine quota`; not combinable with `--tower`; Issue #2451) reads every Tower on the account
+  in one call. It takes the
+  account's Towers from the listing `afx peer list` uses (`GET /api/peer/towers`), reads this Tower
+  locally and each other online Tower through Codev Cloud a few at a time, and gives every Tower an
+  outcome: `read`, `not-connected` (a Tower listed offline on a current listing is reported without
+  waiting out a timeout; a stale cached listing still queries it rather than assuming it is offline),
+  `refused` (with its reason and the command the refusal names), or `failed` (with why). One Tower's
+  refusal or failure never hides another's answer. Text prints one block per Tower, this Tower first,
+  then by name; a Tower that was not read says so in one line with its remedy. `--json` prints one
+  object, `{ generatedAt, towers: [{ tower, self, outcome, code, reason, remedy, read }] }` (typed
+  as `AllTowersReadJson` in `@cluesmith/codev-types`), where `code` is the wire reason code
+  (`no-grant`, `remote-off`, `rate-limited`, `tower-offline`, `no-answer`, `busy`, `no-such-agent`,
+  `unsupported-version`, …) or local code (`incomplete`, `older-tower`, `tower-down`) — `null` with
+  `outcome: "read"` or when no known code applies — `reason` and `remedy` are for a person, and
+  `read` is what the single-Tower `--json` gives and is `null` unless `outcome` is `read`. `--workspace <name>` applies to each Tower's read
+  (except `quota`, which takes none).
+  It asks for nothing a single-Tower read does not: the same grants, the same limits, and the same
+  record in `afx peer log`. Exits 0 whenever the listing could be read, whatever the per-Tower
+  outcomes; exits 1 only when the listing itself could not (not connected to Codev Cloud, Tower
+  down), with `{"error": …}` under `--json`.
 
 The landing page's Machine view reads the same report for the Overview's machine line, and three
 machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`
@@ -1084,7 +1113,26 @@ the questions and answers Tower keeps, for the Attention tab's list), and `GET /
 them in memory only, so a restart starts them again; each harness's quota, for the Overview's
 Harnesses block; and each workspace's tokens and the owner's time in it, for the Overview's table).
 None calls the forge. The usage read's figures are not in `GET /api/machine`, so `afx machine` does not
-print them.
+print them; `afx machine quota` prints the quota from the same readers (Issue #2452).
+
+**Quota watch.** In the machine's `~/.codev/config.json`, set `quota.alarmLines` to percentages used
+(default `[60, 75, 90]`; `[]` disables the watch). Set `quota.alarmTo` to an ordinary send address, such
+as `my-project:architect` or `afx://<tower>/<workspace>:architect`. The usual grants apply to remote
+addresses. Without `quota.alarmTo`, the Machine Manager gets the alarm. For an active harness, Tower
+also asks the existing reader after more than 30 minutes without an attempt; ordinary limits and
+back-offs still apply. If a reading passes several new lines, it reports only the highest and keeps
+the lower lines quiet until reset. Tower labels the first reading of a window since startup so a
+person can tell a reading that may repeat an alarm from a newly observed crossing.
+If either setting is malformed, Tower tells the Machine Manager which setting is wrong, once per
+distinct error until the settings are valid again. The quota watch is off until it is fixed.
+
+Example, as the Machine Manager sees it:
+
+```text
+### [TOWER, quota watch] ###
+Quota watch: 90% line (first reading since Tower started) — claude · 0123456789abcdef · "5-hour" · 92% used · reset 2026-12-01T15:00:00.000Z · read 2026-12-01T10:00:00.000Z · current yes
+###############################
+```
 
 Tokens are read in the background, every 2 minutes from Tower's start, from the session records
 Claude Code and Codex already write (Claude Code's transcripts under `~/.claude` or
@@ -1094,7 +1142,7 @@ most 5 seconds a pass (the next pass carries on). A session counts toward the wo
 directory is in, a builder's worktree included, and otherwise toward "Not in a workspace". Gemini
 keeps no records Codev can read, and OpenCode's are not read in this release.
 
-Quota is read only while the usage read is asked for (while someone has the Overview open):
+The Overview and quota reads can start a refresh, as can quota watch under the limits above:
 Claude's from Claude's usage endpoint with the sign-in Claude Code stores, and Gemini's from
 `agy usage --json`, each at most once every 10 minutes; Codex's from its session records on the
 machine, at most once a minute. Claude's endpoint and `agy usage` are not documented by their
@@ -1237,8 +1285,14 @@ removing a directory, stopping Tower or upgrading Codev. Its role prompt is
   `### [TOWER, changes on the Attention page → manager | <time>] ###`, whose first line begins
   `ATTENTION:`. It names each item with its code (below) and what happened to it, says how many items
   wait on the owner, and quotes the owner's notification rules: `notification-rules.md` in its
-  directory, which it writes in the owner's words. While that message waits for a clear prompt,
-  Tower replaces it with one that also names what changed since, so one waits at a time, and
+  directory, which it writes in the owner's words. A message is written only for a change that
+  needs the Machine Manager's judgement (Issue #2448): an item filed that waits on the owner, a
+  ruling in the owner's own words, an answer to a request the owner tracks, or a terminal still
+  stuck two minutes after Tower found it. The rest ride along, told in the next such message as they
+  are by then; each line begins with the word for its kind, `WAITING`, `WORDS`, `ANSWERED` or
+  `STUCK`, or `ALSO` for one riding along. While that
+  message waits for a clear prompt, Tower replaces it with one that also names what changed since,
+  so one waits at a time, and withdraws it if nothing in it wakes the Machine Manager any more;
   messages are at least a minute apart. A change counts as told once its message is delivered;
   none is lost while the Machine Manager is stopped or busy, or while Tower is down.
 - `machineManager.attentionChanges: false` in `~/.codev/config.json` turns those messages off, and
@@ -1826,7 +1880,7 @@ initiative.
 | `afx peer on` | Turns remote messaging back on after it was turned off, and tells Codev Cloud. On a switch that already reads on it changes nothing. |
 | `afx peer off` | Turns it off: this Tower sends nothing to other Towers and accepts nothing. Messages from other Towers held here move to held for release; messages waiting here for a peer stay, and are not sent while the switch is off. It is recorded, so it holds across restarts, upgrades and a new registration, and it refuses the account's coordinator like every other Tower. |
 | `afx peer grants [tower]` | First, when this Tower is connected and is not itself the coordinator, the sentence saying what the account's coordinator may do here and why. Then this Tower's grants, or one Tower's: each with its subject, its capability, and for messages its recipients and mode. The coordinator's read "the account's coordinator, now mbp"; one made under an earlier registration shows as matching nothing, saying why. What connecting gives the coordinator is not stored, so it is not listed: the sentence says it. |
-| `afx peer grant <tower> ...` | Lets that Tower message recipients here: addresses such as `codev:architect:local` (one architect) or `codev:architect` (the workspace's front door, whichever architect that is when a message arrives), `--workspace <name>` (every architect of that workspace), `--architects` (every architect of every workspace on this Tower, now and later), or `--all` (every architect and builder on this Tower). A shell is never a recipient. `--deliver`, the default, delivers through the render gate as a local message is; `--hold` holds each message for `afx inbox release`. Where grants of both modes cover one recipient, hold wins. `--read` lets it read this Tower's machine and agents, `--read-decisions` its decisions; a grant needs at least one of recipients, `--read` or `--read-decisions`. |
+| `afx peer grant <tower> ...` | Lets that Tower message recipients here: addresses such as `codev:architect:local` (one architect) or `codev:architect` (the workspace's front door, whichever architect that is when a message arrives), `--workspace <name>` (every architect of that workspace), `--architects` (every architect of every workspace on this Tower, now and later), or `--all` (every architect and builder on this Tower). A shell is never a recipient. `--deliver`, the default, delivers through the render gate as a local message is; `--hold` holds each message for `afx inbox release`. Where grants of both modes cover one recipient, hold wins. `--read` lets it read this Tower's machine, agents and quota shares, `--read-decisions` its decisions, which include your recent answers on the Attention page in your own words; a grant needs at least one of recipients, `--read` or `--read-decisions`. |
 | `afx peer grant --coordinator ...` | The same, for the account's coordinator: whichever Tower Codev Cloud names as coordinator when a request arrives, not a Tower by name. Bound to the registration this Tower holds, and refused without one. While the role has what connecting gives it, that is stored first, so granting more never takes it away. It is a person's choice: it clears a no, and from then on the role may do exactly what is stored. |
 | `afx peer revoke <tower> ...` | Removes the grants named, or every grant for that Tower (or `--coordinator`) when none are; with `--read` or `--read-decisions`, those capabilities only. Further messages and reads are refused at once, and messages from it accepted but not yet delivered move to held for release. A message a human has already released stays released. For `--coordinator`, while the role has what connecting gives it, that is stored first and the named grants removed from it, so the narrowing holds; a revoke that names nothing, or leaves nothing, records a no. With a no recorded it changes nothing and is refused, so a revoke never clears a no. |
 | `afx peer coordinator` | The account's coordinator as this Tower last learned it (or that the account has none yet), what it may do here and why, the command that turns it off (after a no, the one that undoes it), and a note when the switch reads off. It makes no call to Codev Cloud. |

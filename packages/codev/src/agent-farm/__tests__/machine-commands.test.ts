@@ -12,23 +12,39 @@
  *   fields a read leaves out are not printed.
  * - Exit codes: a refusal and an incomplete read exit non-zero.
  * - Commander: the parent keeps its action beside its two subcommands.
+ * - Issue #2452: `afx machine quota`, text and `--json` for each reader state, locally and with
+ *   `--tower`, never a label, plan or reason; it takes no `--workspace`.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
-import type { MachineDecisionsReport, PeerDecisionsRead, PeerReadName, PeerReadResponse, PeerReadResult } from '@cluesmith/codev-types';
+import type { MachineDecisionsReport, MachineHarnessQuota, PeerDecisionsRead, PeerReadName, PeerReadResponse, PeerReadResult } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { buildRead, projectAgents as projectAgentsRead, projectDecisions as projectDecisionsRead, projectMachine as projectMachineRead, type PeerReadSources } from '../peer/reads.js';
+import {
+  buildRead,
+  projectAgents as projectAgentsRead,
+  projectDecisions as projectDecisionsRead,
+  projectMachine as projectMachineRead,
+  projectQuota,
+  type PeerReadSources,
+} from '../peer/reads.js';
 import type { PeerReadAskResult } from '../peer/sender.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
 import { resolvePeerSettings } from '../../lib/config.js';
 import {
+  QUOTA_AS_OF,
+  QUOTA_KEY_A,
   SENTINEL,
   agentsReport,
+  attentionLogByWorkspace,
+  attentionLogSource,
   decisionsReport,
   machineStatus as machineStatusFixture,
+  quotaReadings,
+  stuckByWorkspace,
+  stuckSource,
 } from './helpers/peer-read-fixtures.js';
 
 const port = vi.hoisted(() => ({ value: 0 }));
@@ -56,6 +72,7 @@ vi.mock('../commands/machine.js', async (importOriginal) => {
     machineStatus: vi.fn(actual.machineStatus),
     machineAgents: vi.fn(actual.machineAgents),
     machineDecisions: vi.fn(actual.machineDecisions),
+    machineQuota: vi.fn(actual.machineQuota),
   };
 });
 
@@ -67,7 +84,7 @@ vi.mock('../utils/logger.js', () => ({
 }));
 
 import { renderMachineStatus } from '../commands/machine-render.js';
-import { machineAgents, machineDecisions, machineStatus } from '../commands/machine.js';
+import { machineAgents, machineDecisions, machineQuota, machineStatus } from '../commands/machine.js';
 import { attentionItemCode } from '../utils/attention-item-code.js';
 import { runAgentFarm } from '../cli.js';
 import { logger } from '../utils/logger.js';
@@ -79,12 +96,19 @@ const projectDecisions = (...args: Parameters<typeof projectDecisionsRead>) => p
 
 const DEVVM = '01JDEVVM0000000000000000AA';
 const READ_AT = Date.UTC(2026, 11, 9, 12, 0, 0);
+const GENERATED_AT = '2026-12-09T09:00:00.000Z';
+
+/** What this Tower's quota readers hold (Issue #2452); a test may replace it. */
+let readings: () => MachineHarnessQuota[] = quotaReadings;
 
 /** This Tower's reads: the fixtures, with the workspaces `a` and `b`. */
 const sources: PeerReadSources = {
   machine: async () => machineStatusFixture(),
   agents: async () => agentsReport(),
+  stuck: stuckSource,
   decisions: async () => decisionsReport(),
+  quota: async () => ({ generatedAt: GENERATED_AT, quota: readings() }),
+  attentionLog: attentionLogSource,
   workspaceNamed: (name) => (name === 'a' ? '/w/a' : name === 'b' ? '/w/b' : null),
 };
 
@@ -196,6 +220,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  readings = quotaReadings;
   vi.restoreAllMocks();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   db.close();
@@ -261,10 +286,11 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
       expect(Object.keys(local).sort(), read).toEqual(['generatedAt', 'workspaces']);
       expect(JSON.stringify(local), read).not.toContain(SENTINEL);
     }
-    expect(await json(() => machineAgents({ json: true }))).toEqual(asPrinted(projectAgents(agentsReport()).agents));
-    expect(await json(() => machineDecisions({ json: true }))).toEqual(asOwn(projectDecisions(decisionsReport()).decisions));
+    // Issue #2449: with each agent's Stuck item, each item's first-seen time and each workspace's own words.
+    expect(await json(() => machineAgents({ json: true }))).toEqual(asPrinted(projectAgents(agentsReport(), null, stuckByWorkspace()).agents));
+    expect(await json(() => machineDecisions({ json: true }))).toEqual(asOwn(projectDecisions(decisionsReport(), null, attentionLogByWorkspace()).decisions));
     const { remote: _remote, ...fromDevvm } = await json(() => machineDecisions({ json: true, tower: 'devvm' }));
-    expect(fromDevvm).toEqual(projectDecisions(decisionsReport()).decisions);
+    expect(fromDevvm).toEqual(projectDecisions(decisionsReport(), null, attentionLogByWorkspace()).decisions);
   });
 
   it('--workspace narrows agents and decisions locally, and is passed to the other Tower with --tower', async () => {
@@ -278,7 +304,7 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
   it("this Tower's own name reads locally: no remote", async () => {
     stand.read = async () => ({ outcome: 'self' });
     const own = await json(() => machineAgents({ json: true, tower: 'mbp' }));
-    expect(own).toEqual(asPrinted(projectAgents(agentsReport()).agents));
+    expect(own).toEqual(asPrinted(projectAgents(agentsReport(), null, stuckByWorkspace()).agents));
   });
 
   it("Issue #2191: --json words what another Tower's agents wait on from its ids, and an id it does not know as needs a person", async () => {
@@ -348,13 +374,23 @@ describe('one renderer for afx machine, locally and with --tower', () => {
       // Spec 2209: the one count, what waits on the owner; the ruled a-2 is listed, not counted.
       '  b: /w/b (1 waiting)',
       '    z-1: Ship it?',
-      expect.stringMatching(/^ {6}waiting for your word, asked /),
+      // Issue #2449: when Tower first saw it, from its own record.
+      expect.stringMatching(/^ {6}waiting for your word, asked .*, first seen .* ago$/),
       // Issue #2435: the recommended word, and the Impact line as plain text.
       '      recommended: ship',
       '      impact: it ships tonight.',
       '    a-2: Merge it?',
+      // Tower has no record of a-2: no first-seen time.
       '      your word: yes',
       '      recommended: ship',
+      // Issue #2449: the owner's recent answers in their own words, newest first; a word alone and one too old are not there.
+      expect.stringMatching(/^ {4}your words on r-1: Release it\? \(ship\), .* ago$/),
+      '      After the docs land.',
+      expect.stringMatching(/^ {4}your words on r-2, .* ago$/),
+      // A read carries no line feed: each line break is one space.
+      '      Neither: ask me Monday. And tell main.',
+      expect.stringMatching(/^ {4}your words on r-4: Backticked \(hold\), .* ago$/),
+      '      Until Friday.',
     ]);
   });
 
@@ -489,5 +525,113 @@ describe('commander: the parent keeps its action beside its subcommands', () => 
     await expect(runAgentFarm(['machine', 'agent'])).rejects.toThrow('__exit__');
     expect(machineStatus).not.toHaveBeenCalled();
     expect(machineAgents).not.toHaveBeenCalled();
+  });
+});
+
+describe('Issue #2452: afx machine quota', () => {
+  const STATES: Array<[MachineHarnessQuota['state'], string]> = [
+    ['read', 'read'],
+    ['reading', 'reading: no reading has finished yet'],
+    ['stale', 'stale: the sign-in has lapsed; the last reading is kept'],
+    ['refused', 'refused: the provider would not answer'],
+    ['changed', "changed: the provider's answer is of a shape Codev cannot read"],
+    ['signed-out', 'signed out'],
+    ['unavailable', 'unavailable: there is no account quota to read'],
+    ['unreadable', 'unreadable: Tower could not read it'],
+    ['off', "off: the Tower's quota reading is turned off (tower.quotaCalls)"],
+  ];
+
+  it('prints each harness, its accounts current first by key, and each window', async () => {
+    expect(await machineQuota({})).toBe(0);
+    // When each was read is relative to now: kept apart, and checked to be said.
+    expect(printed.filter((line) => line.includes(', read ')).every((line) => /, read .+ ago$/.test(line))).toBe(true);
+    expect(printed.map((line) => line.replace(/, read .+ ago$/, ', read <age>'))).toEqual([
+      'Quota',
+      '  claude    read',
+      `    account ${QUOTA_KEY_A} (current), read <age>`,
+      '      5-hour: 42% used, resets 2026-12-09T12:00:00.000Z',
+      '      weekly: 17.3% used',
+      '      weekly · Opus: no window open',
+      '    account fedcba9876543210, read <age>',
+      '      5-hour: 42% used, resets 2026-12-09T12:00:00.000Z',
+      '  codex     refused: the provider would not answer; next try at 2026-12-09T10:00:00.000Z',
+      '    account fedcba9876543210 (current), read <age>',
+      '      5-hour: 42% used, resets 2026-12-09T12:00:00.000Z',
+      '      weekly: 17.3% used',
+      '  gemini    stale: the sign-in has lapsed; the last reading is kept',
+      '    account (no key: the provider names none) (current), read <age>',
+      '      Gemini Models',
+      '        5-hour: 42% used, resets 2026-12-09T12:00:00.000Z',
+      '        weekly: 17.3% used',
+      '      Other models',
+      '        no windows',
+      '  opencode  unavailable: there is no account quota to read',
+    ]);
+    expect(printed.join('\n')).not.toContain(SENTINEL);
+  });
+
+  it('words every reader state, text and --json alike, with no reason', async () => {
+    for (const [state, words] of STATES) {
+      readings = () => [{ harness: 'claude', state, reason: `${SENTINEL}-reason`, nextTryAt: null, accounts: [] }];
+      printed.length = 0;
+      expect(await machineQuota({})).toBe(0);
+      expect(printed, state).toEqual(['Quota', `  claude    ${words}`]);
+      const out = await json(() => machineQuota({ json: true }));
+      expect(out, state).toEqual({ generatedAt: GENERATED_AT, harnesses: [{ harness: 'claude', state, nextTryAt: null, accounts: [] }] });
+    }
+  });
+
+  it('a read with no harnesses says so', async () => {
+    readings = () => [];
+    expect(await machineQuota({})).toBe(0);
+    expect(printed).toEqual(['Quota', '  no harnesses']);
+  });
+
+  it('--json is the read, locally and from another Tower, which adds remote', async () => {
+    const local = await json(() => machineQuota({ json: true }));
+    expect(local).toEqual(JSON.parse(JSON.stringify(projectQuota(GENERATED_AT, quotaReadings()).quota)));
+    expect(JSON.stringify(local)).not.toContain(SENTINEL);
+    const remote = await json(() => machineQuota({ tower: 'devvm', json: true }));
+    expect(remote).toEqual({ ...local, remote: REMOTE });
+    expect(stand.asked).toEqual([{ tower: 'devvm', read: 'quota', workspace: undefined }]);
+    printed.length = 0;
+    expect(await machineQuota({ tower: 'devvm' })).toBe(0);
+    expect(printed.slice(0, 3)).toEqual([`Read from devvm at ${REMOTE.readAt}`, '', 'Quota']);
+  });
+
+  it("a refusal exits non-zero with the sending Tower's words", async () => {
+    const words =
+      "devvm does not know the quota read: its Codev is older than this Tower's. " +
+      'Upgrade Codev on devvm and restart its Tower, then ask again: afx machine quota --tower devvm';
+    stand.read = async () => ({ outcome: 'refused', by: 'peer', reason: 'malformed', message: words, retryAfterSec: null, peer: { towerId: DEVVM, name: 'devvm' }, detail: null });
+    await expect(machineQuota({ tower: 'devvm' })).rejects.toThrow(words);
+    expect(printed).toEqual([]);
+  });
+
+  it('says how many entries a bound left out', async () => {
+    readings = () => [{ harness: 'claude', state: 'read', reason: null, nextTryAt: null, accounts: [
+      { label: null, current: true, accountKey: QUOTA_KEY_A, plan: null, asOf: QUOTA_AS_OF, groups: [{ name: null, windows: [{ label: 'x'.repeat(49), usedPercent: 1, resetsAt: null }] }] },
+    ] }];
+    expect(await machineQuota({})).toBe(0);
+    expect(printed.at(-1)).toBe('1 harnesses, accounts, groups or windows not listed: a value of theirs does not fit what a read may carry.');
+  });
+
+  it('the route refuses a workspace on the quota read, and the command takes none', async () => {
+    const { TowerClient: Client } = await import('@cluesmith/codev-sdk/tower-client');
+    const asked = await new Client({ host: '127.0.0.1', port: port.value }).getPeerRead({ read: 'quota', workspace: 'a' });
+    expect(asked).toMatchObject({ ok: false, status: 400, error: "The quota read is the machine's: it takes no 'workspace'. (INVALID_PARAMS)" });
+
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('__exit__');
+    }) as never);
+    vi.mocked(machineQuota).mockClear();
+    await expect(runAgentFarm(['machine', '--workspace', 'a', 'quota'])).rejects.toThrow('__exit__');
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(logger.error).toHaveBeenCalledWith("afx machine quota is the machine's: it takes no --workspace");
+    expect(machineQuota).not.toHaveBeenCalled();
+
+    vi.mocked(machineQuota).mockResolvedValueOnce(0);
+    await runAgentFarm(['machine', 'quota', '--tower', 'x', '--json', '-p', '4200']);
+    expect(machineQuota).toHaveBeenLastCalledWith({ tower: 'x', json: true, port: 4200 });
   });
 });

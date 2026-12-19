@@ -15,6 +15,7 @@ import {
   CodexQuotaReader,
   codexWindowLabel,
 } from '../servers/quota/codex-quota.js';
+import { quotaAccountKey } from '../servers/quota/account-key.js';
 
 const NOW = Date.now();
 const HOUR = 60 * 60 * 1000;
@@ -118,6 +119,8 @@ describe('Spec 2093 — Codex quota from rollouts', () => {
       {
         label: null,
         current: true,
+        // Issue #2452: from session_meta's creator_account_id.
+        accountKey: quotaAccountKey('codex', ACCOUNT_A),
         plan: 'pro',
         asOf: new Date(NOW - HOUR).toISOString(),
         groups: [{
@@ -131,6 +134,7 @@ describe('Spec 2093 — Codex quota from rollouts', () => {
       {
         label: '…2222',
         current: false,
+        accountKey: quotaAccountKey('codex', ACCOUNT_B),
         plan: 'plus',
         asOf: new Date(NOW - 3 * HOUR).toISOString(),
         groups: [{ name: null, windows: [expect.objectContaining({ label: '5-hour', usedPercent: 80 })] }],

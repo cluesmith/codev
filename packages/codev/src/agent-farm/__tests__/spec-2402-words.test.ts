@@ -40,7 +40,7 @@ describe('the exact words (Spec 2402)', () => {
       "Remote messaging is off on this Tower, so the account's coordinator is still refused. A person turns it on with: afx peer on --a-human-explicitly-approved-this",
     );
     expect(ALLOW_CONFIRMATION).toBe(
-      "Turn the account's coordinator back on here? It may then message every architect here and read this Tower. [y/N]",
+      "Turn the account's coordinator back on here? It may then message every architect here and read this Tower, your answers on the Attention page and each harness's quota shares included. [y/N]",
     );
     expect(NOTHING_CHANGED).toBe('Nothing was changed.');
     expect(ALLOW_IS_A_PERSONS).toBe(

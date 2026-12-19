@@ -83,6 +83,11 @@ export interface MachineArchitectRow {
 export interface MachineBuilderRow {
   /** The builder's id, as its worktree is named (`aspir-2045`). */
   id: string;
+  /**
+   * Issue #2449: its role id, lowercased, the key Tower's terminal registry and Stuck items name it by
+   * (`builder-aspir-2045`); null for a builder that has none (a soft-mode worktree of no known pattern).
+   */
+  roleId: string | null;
   /** Its tab in the workspace's dashboard (its role id); null when it has none. */
   tabId: string | null;
   issueId: string | null;
@@ -333,6 +338,13 @@ export interface MachineQuotaAccount {
   label: string | null;
   /** Signed in now (Claude, Gemini), or the current sign-in (Codex). */
   current: boolean;
+  /**
+   * Issue #2452: a short one-way digest of the provider's own identifier for the account (Claude's
+   * `accountUuid`, Codex's account id), so a reader can tell that two machines are signed in to the
+   * same account without learning which: 16 hex digits. Null where the provider gives none (Gemini, or
+   * a Claude sign-in without an account id). Absent from a Tower older than #2452.
+   */
+  accountKey?: string | null;
   plan: string | null;
   /** When this reading was taken (ISO 8601). */
   asOf: string;

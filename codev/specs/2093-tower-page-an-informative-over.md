@@ -374,13 +374,18 @@ appears in a test, a screenshot or a fixture (made-up addresses there).
   - **Other HTTP status, a timeout or a network error:** the last reading stays with its age, and
     the reason is shown beside it; the next try waits for the next 10-minute slot.
   - In every case the last good reading, if any, is still shown with its age.
-- **Polling rate.** Never in the background: a call is made only when the usage read (R10) is
-  asked for, i.e. while someone has the Overview open, and the last attempt (success or failure) is
+- **Polling rate.** Ordinarily on demand, when the Overview asks for the usage read (R10) or
+  the quota read (#2452) is requested, and the last attempt (success or failure) is
   at least **10 minutes** old; at most one call in flight; the read is answered at once with the
   last result and the call runs beside it. So at most **6 calls an hour**, a fifth of the measured
   ~30-per-hour budget, which leaves the rest to Claude Code itself, `cswap` (whose own policy
   averages at most one call per 3 minutes) and manual commands. Several open pages share the one
   rate, since the floor is Tower's, not the page's.
+  **Quota watch exception (#2453):** the watch may ask the same reader in the background only
+  for a harness with a running agent on this Tower and only if the last attempt is more than
+  30 minutes old (or there has been none). This adds at most two background attempts per hour;
+  the shared floor, single flight and every refusal/back-off still apply. An empty
+  `quota.alarmLines` turns off the watch, including these background asks.
 - **The credential.** Read fresh for each call and dropped after it: on macOS by `/usr/bin/security
   find-generic-password -s <service> -a <user> -w`, the service named as Claude Code names it
   (`Claude Code-credentials`, suffixed `-<first 8 hex of sha256(NFC value)>` of

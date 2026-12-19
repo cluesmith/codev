@@ -22,15 +22,17 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { formatRemoteMessage, remoteReplyRoute } from '../utils/message-format.js';
 import { classifyRelayAnswer, readPageJson, SENDER_CHECK_ORDER, type ClassifiedAnswer, type QueryExpectation } from '../peer/contract.js';
 import type { RelayCall, RelayRequest } from '../peer/cloud-client.js';
-import { openCursor, pageRead, projectAgents, projectDecisions, projectMachine, type ReadProjection } from '../peer/reads.js';
+import { openCursor, pageRead, projectAgents, projectDecisions, projectMachine, projectQuota, type ReadProjection } from '../peer/reads.js';
 import {
   agentsReport,
   decisionsReport,
   largeAgentsReport,
   largeDecisionsReport,
   machineStatus as machineStatusFixture,
+  quotaReadings,
   RLO,
   SENTINEL,
+  SINCE,
 } from './helpers/peer-read-fixtures.js';
 import type { FirstAnswer } from '../peer/outbox.js';
 import type { OwnRegistration, PeerNameResolution } from '../peer/peer-list.js';
@@ -1042,6 +1044,34 @@ describe('Spec 2125: a read of another Tower (Sender.read)', () => {
         message: 'Refused by devvm: mbp may not make the decisions read there (it needs the read-decisions capability). On devvm: afx peer grant mbp --read-decisions',
         detail: null,
       });
+    });
+
+    it('Issue #2452: the quota read needs read, and a Tower older than it says so in words a person can act on', async () => {
+      r.next = () => ({ called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'no-grant' }, 'quota') });
+      expect(await r.sender.read('devvm', 'quota')).toMatchObject({
+        message: 'Refused by devvm: mbp may not make the quota read there (it needs the read capability). On devvm: afx peer grant mbp --read',
+      });
+      r.next = () => ({ called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'malformed' }, 'quota') });
+      expect(await r.sender.read('devvm', 'quota')).toMatchObject({
+        by: 'peer',
+        reason: 'malformed',
+        message:
+          "devvm does not know the quota read: its Codev is older than this Tower's. " +
+          'Upgrade Codev on devvm and restart its Tower, then ask again: afx machine quota --tower devvm',
+      });
+      expect(JSON.parse(Buffer.from(r.calls[0].payload).toString('utf8'))).toEqual({ sentAt: T0, what: 'quota' });
+    });
+
+    it('Issue #2452: the quota read answered is one page, checked, the projection a receiving Tower makes', async () => {
+      r.next = () => ({ called: true, answer: readAnswer(200, pageOf(projectQuota(SINCE, quotaReadings())), 'quota') });
+      expect(await r.sender.read('devvm', 'quota')).toEqual({
+        outcome: 'answered',
+        peer: { towerId: DEVVM, name: 'devvm' },
+        result: projectQuota(SINCE, quotaReadings()),
+        pageTimes: [T0],
+        incomplete: null,
+      });
+      expect(r.calls).toHaveLength(1);
     });
 
     it("names afx peer coordinator, which shows why, when this Tower holds the role in its own latest listing (Spec 2402)", async () => {

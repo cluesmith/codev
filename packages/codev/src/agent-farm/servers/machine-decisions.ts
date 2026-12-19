@@ -13,6 +13,7 @@
 
 import {
   DECISIONS_API,
+  PEER_READ_MAX_OWN_WORDS,
   type MachineDecisionsOpen,
   type MachineDecisionsReport,
   type MachineRequestCounts,
@@ -20,7 +21,7 @@ import {
   type OverviewAttention,
   type StuckTerminal,
 } from '@cluesmith/codev-types';
-import { recordList } from '../db/attention-log.js';
+import { readPeerAttention, recordList } from '../db/attention-log.js';
 import { openRequestCounts } from '../db/attention-thread.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitects } from '../state.js';
@@ -250,6 +251,17 @@ export function towerThreadReader(workspacePath: string): ThreadReader {
       ruled: (version, text, id) => towerAttentionLog.ruled(key, version, text, id),
     },
   };
+}
+
+/**
+ * Issue #2449: each workspace's Attention log as the peer `decisions` read takes it, one each in order:
+ * when Tower first saw each open item, and the newest of the Attention page's rulings since `since` (epoch
+ * ms) that carry more than a word, no more than a read carries. Each workspace is keyed as every reader
+ * of the log keys it.
+ */
+export function towerPeerAttention(workspacePaths: readonly string[], since: number): ReturnType<typeof readPeerAttention>[] {
+  const db = getGlobalDb();
+  return workspacePaths.map((workspacePath) => readPeerAttention(db, normalizeWorkspacePath(workspacePath), since, PEER_READ_MAX_OWN_WORDS));
 }
 
 /** A workspace's open requests by whose turn it is (Spec 2269, Issue #2295), in Tower's records. */
