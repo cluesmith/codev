@@ -104,3 +104,11 @@ JSDoc, kept nameless image labels and gave nameless documents the file fallback,
 duplicate document controls, and corrected the document preflight and generic route 413
 wording. Added regression coverage and documented ownership sniffing and bracketed paste.
 The PR gate remains pending; #2474 must land before the post-merge check and dashboard run.
+
+## 2026-12-19: owner approval
+Merged main after #2474 and dispatched Dashboard E2E on aedd6dcf4 (run 50470466093).
+The build and focused attachment suites passed locally; the broad local suite hit
+three pre-existing PATH expectations with /usr/bin/node and the unchanged stream
+window-queue assertion (reproduced on retry). The architect reported CLEAR with
+12 checks on aedd6dcf4 and relayed the owner's explicit merge approval (main-429).
+Recheck the final Porch head against live main before merging.
