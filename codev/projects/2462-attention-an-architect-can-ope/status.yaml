@@ -1,7 +1,7 @@
 id: '2462'
 title: attention-an-architect-can-ope
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: durable-followups
     title: Store and keep follow-up threads and notices
@@ -23,11 +23,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T16:47:42.574Z'
-updated_at: '2026-12-19T12:05:12.183Z'
+updated_at: '2026-12-19T12:05:15.769Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-18T17:03:51.847Z'
