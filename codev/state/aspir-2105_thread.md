@@ -298,3 +298,9 @@ passed in 46.73 s, including sending/replying, held delivery and coordinator
 access; restarting the receiving Tower ran v38 and preserved the prior
 coordinator consent date. No separate human verify was requested. This is
 the final thread entry before Porch's merge record.
+
+Final integration: merged main at c3c1ad6b6 without conflicts and regenerated
+the combined afx skill hashes; all 23 skill-refresh tests passed. Replaying
+local unit failures with the fresh skeleton and CI's Node resolved all
+except the unchanged conversation-stream allowance test, which passed in CI.
+Named it in the review and left it running.

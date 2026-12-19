@@ -272,7 +272,11 @@ No review per plan phase (ASPIR's default).
 
 ## Flaky Tests
 
-No flaky tests encountered.
+- The existing “a page that stops in the middle of a large window is not ended for the window alone; what it leaves unread beyond the window is held to 1 MiB” case in
+  `packages/codev/src/agent-farm/servers/conversation/__tests__/stream.test.ts`
+  passed in CI but failed locally (the queue allowance was zero where the test expected
+  more than 6 MiB). The test and conversation implementation are unchanged
+  from main; the test was left enabled.
 
 ## Follow-up Items
 
