@@ -305,7 +305,7 @@ test.describe("Spec 2402: the account's coordinator's sentence and Turn off for 
   const SHOTS = path.resolve(import.meta.dirname, '../../../../../../codev/reviews/2402-connecting-to-codev-cloud-give');
   const REGISTRATION = { serverUrl: 'https://cloud.example', towerId: '01JANASMBP0000000000000000' };
   const SENTENCE =
-    "The account's coordinator (now mbp) may message every architect here and read this Tower: by connecting to Codev Cloud. " +
+    "The account's coordinator (now mbp) may message every architect and the Machine Manager here and read this Tower: by connecting to Codev Cloud. " +
     'To turn it off for this machine: afx peer coordinator deny';
   const OFF_AT = Date.UTC(2026, 11, 16, 18, 30, 0);
   const DENIED_SENTENCE =
@@ -322,8 +322,8 @@ test.describe("Spec 2402: the account's coordinator's sentence and Turn off for 
       towerName: 'ana-s-mbp',
       remoteMessaging: 'on',
       access: { why: 'connecting', since: null },
-      may: { message: 'every architect here', read: true, readDecisions: false },
-      maySentence: 'may message every architect here and read this Tower',
+      may: { message: 'every architect and the Machine Manager here', read: true, readDecisions: false },
+      maySentence: 'may message every architect and the Machine Manager here and read this Tower',
       sentence: SENTENCE,
       ...over,
     };
@@ -339,7 +339,7 @@ test.describe("Spec 2402: the account's coordinator's sentence and Turn off for 
     tower('mbp', { coordinator: true, asCoordinator }),
   ];
   const before = (over: Partial<PeerPanelResponse> = {}) =>
-    panel({ coordinator: connected(), towers: rows('may message every architect here and read this Tower'), ...over });
+    panel({ coordinator: connected(), towers: rows('may message every architect and the Machine Manager here and read this Tower'), ...over });
   const after = (over: Partial<PeerPanelResponse> = {}) =>
     panel({ coordinator: DENIED, towers: rows('may not message or read this Tower'), ...over });
 
@@ -370,7 +370,7 @@ test.describe("Spec 2402: the account's coordinator's sentence and Turn off for 
       await expect(section.getByRole('button', { name: 'Turn off for this machine' })).toBeVisible();
       await expect(page.getByTestId('peers-coordinator-reminder')).toHaveCount(0);
       const mbp = page.locator('[data-testid="peer-row"][data-peer="mbp"]');
-      await expect(mbp.getByTestId('peer-as-coordinator')).toHaveText("As the account's coordinator: may message every architect here and read this Tower");
+      await expect(mbp.getByTestId('peer-as-coordinator')).toHaveText("As the account's coordinator: may message every architect and the Machine Manager here and read this Tower");
       // The one control on the panel.
       await expect(page.getByTestId('peers-panel').locator('button, input, select, textarea, a[href]')).toHaveCount(1);
       await page.getByTestId('peers-panel').screenshot({ path: path.join(SHOTS, `peers-panel-coordinator-${width}.png`) });

@@ -163,7 +163,8 @@ class Receiving {
     world: () => this.world,
     registration: () => this.registration,
     limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
-    resolveRecipient: (address) => this.lookup(address),
+    // This Tower runs no Machine Manager (Issue #2105 lets a payload name one).
+    resolveRecipient: (address): RecipientLookup => (address.kind === 'machine-manager' ? { found: false, reason: 'no-such-agent' } : this.lookup(address)),
     discoverable: () => this.workspaces(),
     reads: {
       machine: () => this.readSources.machine(),
@@ -371,7 +372,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       r.grant({ scope: 'architect', workspacePath: CODEV, architect: 'local' });
       r.architects.set(CODEV, ['main']);
       const { answer } = await r.ask();
-      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [] });
+      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [], manager: { reach: 'no', reason: 'no-grant' } });
     });
 
     it('stores nothing, attempts no delivery, and records the query without addresses', async () => {
@@ -526,7 +527,14 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
 
     it('answers a peer that holds only read grants, with no address and what it may read', async () => {
       readGrant('read');
-      expect((await r.ask()).answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: ['machine', 'agents', 'quota'] });
+      expect((await r.ask()).answer).toEqual({
+        v: 1,
+        outcome: 'answered',
+        truncated: false,
+        addresses: [],
+        reads: ['machine', 'agents', 'quota'],
+        manager: { reach: 'no', reason: 'no-grant' },
+      });
       readGrant('read-decisions');
       expect((await r.ask()).answer).toMatchObject({ addresses: [], reads: ['machine', 'agents', 'decisions', 'quota'] });
       expect(r.records().map((rec) => rec.admittedBy)).toEqual(['tower', 'tower']);
@@ -928,6 +936,28 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
     s.db.close();
   });
 
+  it.each([{ reach: 'no', reason: 'future-reason' }, { reach: 'yes', live: 'yes' }])(
+    'keeps known discovery data when manager is unreadable: %o',
+    async (manager) => {
+      s.next = () => ({
+        called: true,
+        answer: answerOf(200, {
+          outcome: 'answered',
+          truncated: false,
+          addresses: [{ address: { workspace: 'codev', kind: 'architect', name: 'local' }, live: true }],
+          reads: ['machine', 'future-read'],
+          manager,
+        }),
+      });
+      expect(await s.show()).toMatchObject({
+        outcome: 'answered',
+        addresses: [{ address: 'afx://devvm/codev:architect:local', live: true }],
+        reads: ['machine'],
+        manager: { reach: 'no', reason: 'peer-too-old' },
+      });
+    },
+  );
+
   it('answers with the peer\'s addresses, written with its name in front, from one query call of its own', async () => {
     expect(await s.show()).toEqual({
       outcome: 'answered',
@@ -938,6 +968,8 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
       ],
       truncated: false,
       reads: null,
+      // An answer without `manager` (Issue #2105) is from a Tower too old to carry its address.
+      manager: { reach: 'no', reason: 'peer-too-old' },
     });
     expect(s.calls).toHaveLength(1);
     const [call] = s.calls;
@@ -1236,6 +1268,7 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
       ],
       truncated: false,
       reads: null,
+      manager: { reach: 'no', reason: 'no-grant' },
     };
     const routeDeps: PeerRouteDeps = {
       db: () => db,
@@ -1294,9 +1327,24 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
   it('the route: 200 with the answer, the tower-ref passed as written', async () => {
     expect(await raw('/api/peer/show?tower=devvm')).toEqual({
       status: 200,
-      body: { tower: { towerId: DEVVM, name: 'devvm' }, addresses: next.outcome === 'answered' ? next.addresses : [], truncated: false, reads: null },
+      body: {
+        tower: { towerId: DEVVM, name: 'devvm' },
+        addresses: next.outcome === 'answered' ? next.addresses : [],
+        truncated: false,
+        reads: null,
+        manager: { reach: 'no', reason: 'no-grant' },
+      },
     });
     expect(asked).toEqual(['devvm']);
+  });
+
+  it.each([
+    [{ reach: 'yes', live: true }],
+    [{ reach: 'no', reason: 'no-such-agent' }],
+    [{ reach: 'no', reason: 'peer-too-old' }],
+  ] as const)('the route: the Machine Manager as this Tower read it, beside the addresses (Issue #2105): %o', async (manager) => {
+    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: false, reads: [], manager };
+    expect((await raw('/api/peer/show?tower=devvm')).body).toEqual({ tower: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: false, reads: [], manager });
   });
 
   it('the route: a refusal is a 403 REMOTE_REFUSED, its words made printable', async () => {
@@ -1339,7 +1387,7 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
   });
 
   it('afx peer show: nothing to message, and a trimmed answer, say so', async () => {
-    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: true, reads: [] };
+    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: true, reads: [], manager: { reach: 'no', reason: 'no-grant' } };
     await peerShow({ tower: 'devvm' }, deps);
     expect(printed).toEqual([
       'Nothing on devvm that this Tower may message now.',
@@ -1349,10 +1397,52 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
   });
 
   it('afx peer show: what may be read there (Spec 2125), and a Tower older than the field says it does not know', async () => {
-    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: false, reads: ['machine', 'agents'] };
+    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: false, reads: ['machine', 'agents'], manager: { reach: 'no', reason: 'no-grant' } };
     await peerShow({ tower: 'devvm' }, deps);
     expect(printed).toEqual(['Nothing on devvm that this Tower may message now.', 'This Tower may read on devvm: machine, agents.']);
     expect(readsLine('devvm', undefined)).toBe('devvm does not say what this Tower may read there: its Codev is probably older than remote reads.');
+  });
+
+  it('afx peer show: the Machine Manager is the last address, and alone it is something this Tower may message (Issue #2105)', async () => {
+    next = {
+      outcome: 'answered',
+      peer: { towerId: DEVVM, name: 'devvm' },
+      addresses: [
+        { address: 'afx://devvm/codev:architect:local', live: true },
+        { address: 'afx://devvm/manager', live: false },
+      ],
+      truncated: false,
+      reads: [],
+      manager: { reach: 'yes', live: false },
+    };
+    await peerShow({ tower: 'devvm' }, deps);
+    expect(printed).toEqual([
+      'afx://devvm/codev:architect:local  live',
+      'afx://devvm/manager                not live',
+      'Nothing on devvm that this Tower may read.',
+    ]);
+
+    printed.length = 0;
+    next = { ...next, addresses: [{ address: 'afx://devvm/manager', live: true }], manager: { reach: 'yes', live: true } };
+    await peerShow({ tower: 'devvm' }, deps);
+    expect(printed).toEqual(['afx://devvm/manager  live', 'Nothing on devvm that this Tower may read.']);
+  });
+
+  it('afx peer show: a Tower too old to carry the Machine Manager\'s address is said to be (Issue #2105)', async () => {
+    next = {
+      outcome: 'answered',
+      peer: { towerId: DEVVM, name: 'devvm' },
+      addresses: [{ address: 'afx://devvm/codev:architect:local', live: true }],
+      truncated: false,
+      reads: [],
+      manager: { reach: 'no', reason: 'peer-too-old' },
+    };
+    await peerShow({ tower: 'devvm' }, deps);
+    expect(printed).toEqual([
+      'afx://devvm/codev:architect:local  live',
+      "[info] devvm runs a Codev too old to carry the Machine Manager's address: update Codev on devvm to message its Machine Manager.",
+      'Nothing on devvm that this Tower may read.',
+    ]);
   });
 
   it('afx peer show: a refusal throws its words, which the CLI prints before exiting 1', async () => {

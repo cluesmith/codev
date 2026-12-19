@@ -41,7 +41,12 @@ function applyingRoleGrants(roleGrants: readonly PeerGrant[], world: GrantWorld,
   return roleGrants.filter((g) => g.registration === registration && describeGrant(g, world, registration).matchesNothing === null);
 }
 
-/** Whom one of the role's mail grants lets it message, as the may sentence says it. */
+/** A phrase of the may sentence, with what a hold adds to it. */
+function heldWords(whom: string, mode: PeerGrant['mode']): string {
+  return mode === 'hold' ? `${whom} (held for release)` : whom;
+}
+
+/** Whom one of the role's mail grants, other than `manager`, lets it message, as the may sentence says it. */
 function messageWords(grant: PeerGrant, world: GrantWorld, registration: string): string {
   const whom =
     grant.scope === 'every-architect'
@@ -49,16 +54,34 @@ function messageWords(grant: PeerGrant, world: GrantWorld, registration: string)
       : grant.scope === 'all'
         ? 'everything here'
         : describeGrant(grant, world, registration).recipient;
-  return grant.mode === 'hold' ? `${whom} (held for release)` : whom;
+  return heldWords(whom, grant.mode);
+}
+
+/**
+ * Whom the role's mail grants let it message, as the may sentence says it (Issue #2105): the
+ * phrases of the grants other than `manager`, joined with `, ` (O); the `manager` grant's phrase
+ * (M). No `manager` grant: O. No other: M. The every-architect grant alone beside `manager`, in the
+ * same mode: one phrase, `every architect and the Machine Manager here`. Otherwise `O and M`.
+ * `null` when the role may message nothing here.
+ */
+export function messagePhrase(mail: readonly PeerGrant[], world: GrantWorld, registration: string): string | null {
+  const manager = mail.find((g) => g.scope === 'manager');
+  const others = mail.filter((g) => g.scope !== 'manager');
+  const o = [...new Set(others.map((g) => messageWords(g, world, registration)))].join(', ');
+  if (manager === undefined) return o === '' ? null : o;
+  const m = heldWords('the Machine Manager here', manager.mode);
+  if (others.length === 0) return m;
+  const merged = others.every((g) => g.scope === 'every-architect' && g.mode === manager.mode);
+  if (merged) return heldWords('every architect and the Machine Manager here', manager.mode);
+  return `${o} and ${m}`;
 }
 
 /** What the role may do here now, from the role grants the rule gives it under `registration` ({@link coordinatorAccess}). */
 export function coordinatorMay(roleGrants: readonly PeerGrant[], world: GrantWorld, registration: string | null): PeerCoordinatorMay {
   const applying = applyingRoleGrants(roleGrants, world, registration);
   if (registration === null || applying.length === 0) return COORDINATOR_MAY_NOTHING;
-  const whom = [...new Set(applying.filter((g) => g.capability === 'mail').map((g) => messageWords(g, world, registration)))];
   return {
-    message: whom.length === 0 ? null : whom.join(', '),
+    message: messagePhrase(applying.filter((g) => g.capability === 'mail'), world, registration),
     read: applying.some((g) => g.capability === 'read'),
     readDecisions: applying.some((g) => g.capability === 'read-decisions'),
   };

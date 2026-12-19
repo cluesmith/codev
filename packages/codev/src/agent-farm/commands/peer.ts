@@ -44,13 +44,14 @@ import {
   PeerLogResponse,
   PeerMarkView,
   PeerShownAddress,
+  PeerShownManager,
   PeerSwitchReport,
   PeerSwitchResponse,
   PeerTowerNamed,
   PeerTowersResponse,
 } from '@cluesmith/codev-types';
 import type { PeerRouteFailure, PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
-import { parseAddress } from '@cluesmith/codev-sdk/address';
+import { MACHINE_MANAGER_ADDRESS, parseAddress } from '@cluesmith/codev-sdk/address';
 import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -633,8 +634,9 @@ function subjectOf(options: PeerSubjectOptions, command: 'grant' | 'revoke'): Pe
 /**
  * `<tower>` and the addresses as the command line read them, for a command that also takes
  * `--coordinator` (Spec 2125). With it the first word is an address when it is one: an address
- * always names its workspace (`codev:architect`, `codev:architect:local`). A word that is not one
- * is a Tower named beside `--coordinator`, both subjects, which {@link subjectOf} refuses.
+ * names its workspace (`codev:architect`, `codev:architect:local`), or is `manager`, this Tower's
+ * Machine Manager (Issue #2105). A word that is neither is a Tower named beside `--coordinator`,
+ * both subjects, which {@link subjectOf} refuses.
  */
 export function subjectFromWords(
   tower: string | undefined,
@@ -643,7 +645,7 @@ export function subjectFromWords(
 ): PeerSubjectOptions & { addresses: string[] } {
   if (!coordinator) return { tower, addresses: [...addresses] };
   if (tower === undefined) return { coordinator: true, addresses: [...addresses] };
-  if (tower.includes(':')) return { coordinator: true, addresses: [tower, ...addresses] };
+  if (tower.includes(':') || tower === MACHINE_MANAGER_ADDRESS) return { coordinator: true, addresses: [tower, ...addresses] };
   return { coordinator: true, tower, addresses: [...addresses] };
 }
 
@@ -789,8 +791,9 @@ export function readsLine(tower: string, reads: readonly string[] | null | undef
 /**
  * `afx peer show <tower>`: what runs on one of my other Towers that this Tower may message,
  * and what it may read there, as that Tower answered from its grants (Decision 6; Spec 2125).
- * A refusal, an offline peer or an unreachable cloud included, is thrown with its words: a
- * query is never held.
+ * Its Machine Manager, when this Tower may write to it, is the last address (Issue #2105); a
+ * Tower too old to carry its address is said to be. A refusal, an offline peer or an
+ * unreachable cloud included, is thrown with its words: a query is never held.
  */
 export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   const outcome = await deps.client.getPeerShow(options.tower);
@@ -807,6 +810,9 @@ export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaul
   }
   if (answer.truncated) {
     deps.out.info(`${tower} trimmed its answer to fit the 65 536-byte limit: some addresses there are not shown.`);
+  }
+  if (answer.manager?.reach === 'no' && answer.manager.reason === 'peer-too-old') {
+    deps.out.info(`${tower} runs a Codev too old to carry the Machine Manager's address: update Codev on ${tower} to message its Machine Manager.`);
   }
   deps.out.line(readsLine(tower, answer.reads));
 }
@@ -896,6 +902,16 @@ function shownReach(addresses: readonly PeerShowAddressJson[], truncated: boolea
 }
 
 /**
+ * Whether this Tower may message that Tower's Machine Manager, as `--json` says it (Issue #2105):
+ * in the shape `architects` has; `null` when this Tower's response has no `manager`, from a Tower
+ * older than the field.
+ */
+function managerReach(manager: PeerShownManager | undefined): PeerArchitectsReach | null {
+  if (manager === undefined) return null;
+  return manager.reach === 'yes' ? { reach: 'yes', reason: null, by: null } : { reach: 'no', reason: manager.reason, by: 'peer' };
+}
+
+/**
  * `afx peer show --json`: that Tower's answer, or its refusal, which is an answer about reach too and
  * is thrown as a {@link PeerJsonRefusal}. Anything else, a refusal without its code included, is
  * thrown as words, and printed as `{ "error": … }`.
@@ -913,6 +929,7 @@ export function peerShowJson(asked: string, outcome: PeerRouteResult<PeerShowRes
       truncated: answer.truncated,
       reads: answer.reads ?? null,
       architects: shownReach(addresses, answer.truncated),
+      manager: managerReach(answer.manager),
       retryAfterSec: null,
     };
   }
@@ -927,6 +944,7 @@ export function peerShowJson(asked: string, outcome: PeerRouteResult<PeerShowRes
     truncated: null,
     reads: null,
     architects: refusalReach(refusal),
+    manager: refusalReach(refusal),
     retryAfterSec: refusal.retryAfterSec,
   });
 }

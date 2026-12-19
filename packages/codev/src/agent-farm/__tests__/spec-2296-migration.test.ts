@@ -18,7 +18,7 @@ const STEP = 35;
 const STEP_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
 const TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
 /** v36 (Spec 2410) runs after it, adding a table of its own, which this test leaves aside. */
-const NEXT_LOGS = ['[info] Added the conversation_record table (Spec 2410)', '[info] Added the Attention follow-up tables (Spec 2462)'];
+const NEXT_LOGS = ['[info] Added the conversation_record table (Spec 2410)', '[info] Added the Attention follow-up tables (Spec 2462)', '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)'];
 const NEXT_TABLES = ['conversation_record', 'attention_followup', 'attention_followup_post'];
 
 let dir: string;
@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe('Spec 2296 — migration v35 (Attention changes and notifications)', () => {
-  it('is not the newest step: v36 (Spec 2410) and v37 (Spec 2462) follow it', () => {
+  it('is not the newest step: v36 (Spec 2410) and v37 (Spec 2462) and v38 (Issue #2105) follow it', () => {
     expect(GLOBAL_CURRENT_VERSION).toBe(STEP + NEXT_LOGS.length);
   });
 

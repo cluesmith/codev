@@ -133,7 +133,7 @@ describe('the contract (field names and codes are not renamed or removed)', () =
       'address', 'remote-off', 'not-connected', 'not-registered', 'no-relay', 'option-not-allowed', 'too-large', 'unknown-tower',
       'builder-rule', 'rate-limited', 'malformed', 'registration-changed', 'invalid-answer', 'cloud-unreachable', 'no-grant',
       'no-such-agent', 'not-addressable', 'expired', 'clock-skew', 'unsupported-version', 'mismatch', 'dismissed', 'busy',
-      'unauthenticated', 'peer-unsupported', 'cloud-error', 'tower-error', 'tower-offline', 'no-answer', 'queued', 'not-verified',
+      'peer-too-old', 'unauthenticated', 'peer-unsupported', 'cloud-error', 'tower-error', 'tower-offline', 'no-answer', 'queued', 'not-verified',
     ]);
   });
 
@@ -514,7 +514,7 @@ describe('afx peer list --json', () => {
 // afx peer show --json
 // ===========================================================================
 
-const SHOW_KEYS = ['asked', 'towerId', 'tower', 'answered', 'addresses', 'truncated', 'reads', 'architects', 'retryAfterSec'].sort();
+const SHOW_KEYS = ['asked', 'towerId', 'tower', 'answered', 'addresses', 'truncated', 'reads', 'architects', 'manager', 'retryAfterSec'].sort();
 
 describe('afx peer show --json', () => {
   async function show(outcome: unknown): Promise<Record<string, unknown>> {
@@ -547,9 +547,40 @@ describe('afx peer show --json', () => {
       truncated: false,
       reads: ['machine'],
       architects: { reach: 'yes', reason: null, by: null },
+      // This Tower's response has no `manager`: it is older than the field.
+      manager: null,
       retryAfterSec: null,
     });
     expect(process.exitCode).toBeUndefined();
+  });
+
+  it('manager (Issue #2105): the Machine Manager is the last address, not an architect, and yes', async () => {
+    const outcome = answered([
+      { address: 'afx://studio/codev:spir-42', live: true },
+      { address: 'afx://studio/manager', live: false },
+    ]);
+    (outcome.result as Record<string, unknown>).manager = { reach: 'yes', live: false };
+    const json = await show(outcome);
+    expect(Object.keys(json).sort()).toEqual(SHOW_KEYS);
+    expect(json.addresses).toEqual([
+      { address: 'afx://studio/codev:spir-42', live: true, architect: false },
+      { address: 'afx://studio/manager', live: false, architect: false },
+    ]);
+    expect(json.manager).toEqual({ reach: 'yes', reason: null, by: null });
+    // Existing fields are unchanged by it: no address names an architect.
+    expect(json.architects).toEqual({ reach: 'no', reason: 'no-grant', by: 'peer' });
+  });
+
+  it.each([
+    ['no-grant', { reach: 'no', reason: 'no-grant' }],
+    ['no-such-agent', { reach: 'no', reason: 'no-such-agent' }],
+    ['peer-too-old (an answer without the field)', { reach: 'no', reason: 'peer-too-old' }],
+  ])('manager (Issue #2105): no, %s, by the peer', async (_name, manager) => {
+    const outcome = answered([{ address: 'afx://studio/codev:architect', live: true }]);
+    (outcome.result as Record<string, unknown>).manager = manager;
+    const json = await show(outcome);
+    expect(json.manager).toEqual({ ...manager, by: 'peer' });
+    expect(json.architects).toEqual({ reach: 'yes', reason: null, by: null });
   });
 
   it('no (no-grant): no address names an architect, and the list is whole', async () => {
@@ -595,6 +626,8 @@ describe('afx peer show --json', () => {
       truncated: null,
       reads: null,
       architects,
+      // Issue #2105: a refusal says the same of the Machine Manager.
+      manager: architects,
       retryAfterSec,
     });
     expect(err.join('')).toContain('Refused:');
@@ -713,14 +746,25 @@ describe('afx inbox --json', () => {
     expect(printed()).toEqual({ workspace: '/work/codev', waitingForLocalAgent: [], heldForRelease: [], waitingForPeer: [], peerPaused: null });
   });
 
-  it("lists the Machine Manager's own mail, in no workspace", async () => {
+  it("lists the Machine Manager's own mail, in no workspace, and its own waiting for a peer (Issue #2105)", async () => {
     process.env.CODEV_MACHINE_MANAGER = '1';
-    tower([{ ...busyRow, workspacePath: null, toAgent: 'manager' }], { ok: false, status: 400, error: "'workspace' is required." });
+    const fromManager = { ...outboxMessage, fromAgent: 'manager', workspacePath: 'unknown', to: 'afx://studio/manager' };
+    tower([{ ...busyRow, workspacePath: null, toAgent: 'manager' }], { ok: true, status: 200, data: { paused: null, messages: [fromManager] } });
     await runAgentFarm(['inbox', '--json']);
     const json = printed();
     expect(requestMock).toHaveBeenCalledWith('/api/inbox?scope=machine');
-    expect(json).toMatchObject({ workspace: null, heldForRelease: [], waitingForPeer: [], peerPaused: null });
+    expect(requestMock).toHaveBeenCalledWith('/api/peer/outbox?scope=machine');
+    expect(json).toMatchObject({ workspace: null, heldForRelease: [], peerPaused: null });
     expect((json.waitingForLocalAgent as Record<string, unknown>[])[0]).toMatchObject({ to: 'manager', workspacePath: null });
+    expect(json.waitingForPeer).toEqual([expect.objectContaining({ id: 'm-3', to: 'afx://studio/manager', from: 'manager' })]);
+  });
+
+  it("prints { error } and exits 1 in the Machine Manager's terminal for a Tower older than its waiting list", async () => {
+    process.env.CODEV_MACHINE_MANAGER = '1';
+    tower([], { ok: false, status: 400, error: "'workspace' is required.", errorCode: 'INVALID_PARAMS' });
+    await runAgentFarm(['inbox', '--json']);
+    expect(printed()).toEqual({ error: expect.stringContaining("lists none of the Machine Manager's messages waiting for a peer") });
+    expect(process.exitCode).toBe(1);
   });
 
   it("shows Tower's messages waiting for a peer in the Machine Manager's inbox", async () => {

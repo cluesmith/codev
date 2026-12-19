@@ -175,14 +175,29 @@ export type PeerWireSenderAddress =
   | { workspace?: string; kind: 'architect'; name?: string }
   | { workspace?: string; kind: 'id'; name: string };
 
+/**
+ * A Tower's Machine Manager in a payload (Issue #2105): exactly `{ "kind": "machine-manager" }`,
+ * with no workspace and no name. As `to` it is the receiving Tower's; as `from`, the sending
+ * Tower's. Never a {@link PeerWireAddress}, so a discovery answer's `addresses` can never carry it.
+ */
+export interface PeerWireMachineManager {
+  kind: 'machine-manager';
+}
+
+/** A payload's recipient: an agent of a workspace on the receiving Tower, or its Machine Manager. */
+export type PeerWireRecipient = PeerWireAddress | PeerWireMachineManager;
+
+/** A payload's sender, when it has an agent identity: an agent of a workspace, or the Machine Manager. */
+export type PeerWireSender = PeerWireSenderAddress | PeerWireMachineManager;
+
 /** The payload of kind `message`: the envelope the message id belongs to. */
 export interface PeerMessagePayload {
   /** S's send time, epoch ms, fixed across retries. The 30-day lifetime runs from it. */
   sentAt: number;
   /** The recipient, as R would write it locally. */
-  to: PeerWireAddress;
+  to: PeerWireRecipient;
   /** S's statement of the sender; `null` when the sender has no agent identity. */
-  from: PeerWireSenderAddress | null;
+  from: PeerWireSender | null;
   body: string;
 }
 
@@ -301,6 +316,16 @@ export interface PeerDiscoveredAddress {
   live: boolean;
 }
 
+/**
+ * Whether the asker may message the answering Tower's Machine Manager (Issue #2105), as a
+ * discovery answer states it: `yes` when a grant admits it and the Tower runs one that is not off,
+ * with whether it has a live terminal now; `no` when no grant admits it (`no-grant`) or one does
+ * but the Tower runs none or it is off (`no-such-agent`).
+ */
+export type PeerDiscoveredManager =
+  | { reach: 'yes'; live: boolean }
+  | { reach: 'no'; reason: 'no-grant' | 'no-such-agent' };
+
 /** Fields an answer may carry whatever its outcome. */
 interface PeerAnswerBase {
   /** The protocol version of the answer. */
@@ -334,5 +359,10 @@ export type PeerAnswer =
        * receiving Tower that predates reads: the asker then does not know.
        */
       reads?: PeerReadName[];
+      /**
+       * The Machine Manager there (Issue #2105): always present from a receiving Tower that can
+       * carry its address, never trimmed. Absent: the receiving Tower is older and cannot.
+       */
+      manager?: PeerDiscoveredManager;
     })
   | (PeerAnswerBase & { outcome: 'unavailable'; reason: PeerUnavailableReason });

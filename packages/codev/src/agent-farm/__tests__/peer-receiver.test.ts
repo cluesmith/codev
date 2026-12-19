@@ -173,7 +173,8 @@ class Fixture {
     world: () => this.world,
     registration: () => this.registration,
     limits: () => this.limits,
-    resolveRecipient: (address) => this.lookup(address),
+    // This Tower runs no Machine Manager (Issue #2105 lets a payload name one).
+    resolveRecipient: (address): RecipientLookup => (address.kind === 'machine-manager' ? { found: false, reason: 'no-such-agent' } : this.lookup(address)),
     reads: NO_READS,
     discoverable: () => [
       {
@@ -532,6 +533,7 @@ describe('refusals before the persist', () => {
       truncated: false,
       addresses: [{ address: { workspace: 'codev', kind: 'architect', name: 'main' }, live: true }],
       reads: [],
+      manager: { reach: 'no', reason: 'no-grant' },
     });
     expectNothingStored();
     expect(f.attempts).toEqual([]);

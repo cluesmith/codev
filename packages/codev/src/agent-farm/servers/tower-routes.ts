@@ -4251,18 +4251,14 @@ async function handleInboxRelease(
     return;
   }
   const db = getGlobalDb();
-  // Spec 2041: only remote mail is held for release, and remote mail is never machine scope.
-  // Checked before the release is written, so a row that breaks this is never left released.
-  if (getMailboxById(db, id)?.workspace_path === null) {
-    throw new Error(`inbox release: message ${id} is machine scope, which a message from another Tower never is`);
-  }
+  // Only remote mail is held for release; it may be machine scope, mail from another Tower to the
+  // Machine Manager (Issue #2105), drained in its scope as any of its mail is.
   if (!releaseMailbox(db, id)) {
     sendJson(res, 404, { error: 'NOT_FOUND', message: `No message held for release with id '${id}'` });
     return;
   }
   const row = getMailboxById(db, id)!;
-  if (row.workspace_path === null) throw new Error(`inbox release: message ${id} became machine scope`);
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'released', workspace: row.workspace_path });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'released', workspace: row.workspace_path ?? undefined });
   ctx.log('INFO', `Inbox: released message ${id.slice(0, 8)}... for ${row.to_agent}; it is delivered through the gate`);
   void getMailboxDrainer().scheduleDrain(row.workspace_path, row.to_agent);
   sendJson(res, 200, { id, workspacePath: row.workspace_path, toAgent: row.to_agent } satisfies InboxReleaseResponse);

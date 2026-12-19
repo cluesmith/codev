@@ -1,0 +1,69 @@
+id: '2105'
+title: remote-messaging-the-machine-m
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: grants
+    title: Machine Manager grants, the coordinator's access and the data migration
+    status: complete
+  - id: receiver
+    title: Receiving Tower delivers to its Machine Manager and states it in discovery
+    status: complete
+  - id: sender
+    title: Sending Tower writes to and from a Machine Manager, peer-too-old, peer show
+    status: complete
+  - id: words
+    title: Machine Manager role text, afx skill and command reference
+    status: complete
+  - id: e2e
+    title: Two-Tower end-to-end proof
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-18T19:38:55.454Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2470
+    approved_at: '2026-12-19T14:27:40.227Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-18T15:42:20.516Z'
+updated_at: '2026-12-19T15:46:15.727Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 2105-plan-iter1-rebuttals.md
+  at: '2026-12-18T16:09:40.016Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-18T16:09:42.554Z'
+    acknowledged_at: '2026-12-18T16:10:42.911Z'
+  - boundary: plan-phase:receiver
+    offered_at: '2026-12-18T16:45:59.483Z'
+    acknowledged_at: '2026-12-18T16:46:49.567Z'
+  - boundary: plan-phase:sender
+    offered_at: '2026-12-18T17:27:08.275Z'
+    acknowledged_at: '2026-12-18T17:27:57.109Z'
+  - boundary: plan-phase:words
+    offered_at: '2026-12-18T17:54:49.065Z'
+    acknowledged_at: '2026-12-18T17:56:00.160Z'
+  - boundary: plan-phase:e2e
+    offered_at: '2026-12-18T18:44:44.905Z'
+    acknowledged_at: '2026-12-18T18:45:45.664Z'
+  - boundary: enter:review
+    offered_at: '2026-12-18T19:17:31.147Z'
+    acknowledged_at: '2026-12-18T19:18:25.857Z'
+pr_history:
+  - phase: review
+    pr_number: 2470
+    branch: builder/aspir-2105
+    created_at: '2026-12-18T19:32:29.199Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

@@ -112,8 +112,10 @@ CREATE TRIGGER IF NOT EXISTS builders_updated_at
  * copies an existing row with: a Tower's mail grant, the only kind there was before.
  *
  * '' stands for "none" in the columns the primary key needs non-null: `peer_tower_id` for the role;
- * `workspace_path` for `all`, `every-architect` and a read capability; `scope`, `architect` and
- * `mode` for a read capability. `registration` is not in the key: a person's yes, or
+ * `workspace_path` for `all`, `every-architect`, `manager` and a read capability; `scope`,
+ * `architect` and `mode` for a read capability. The column comments below are part of the stored
+ * DDL text, so they stay as v27 wrote them: `scope` also takes `manager` (this Tower's Machine
+ * Manager, Issue #2105), which needed no change of shape since no CHECK holds the column. `registration` is not in the key: a person's yes, or
  * `afx peer grant --coordinator`, rebinds a role grant made under an earlier registration rather
  * than adding a second row.
  */

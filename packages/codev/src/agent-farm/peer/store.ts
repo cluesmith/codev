@@ -19,6 +19,7 @@
 
 import { randomBytes } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { coordinatorAmong, isRoleList, type ListingCoordinator, type ReceiverAnswer } from './contract.js';
 import {
   PEER_MESSAGE_LIFETIME_MS,
@@ -45,16 +46,17 @@ export const PEER_MIN_RETENTION_DAYS = 30;
 // Value sets
 // ===========================================================================
 
-export const PEER_GRANT_SCOPES = ['front-door', 'architect', 'architects', 'every-architect', 'all'] as const;
+export const PEER_GRANT_SCOPES = ['front-door', 'architect', 'architects', 'every-architect', 'all', 'manager'] as const;
 /**
- * What a mail grant covers (Decision 4; Spec 2125 section 3): a workspace's front door (resolved
- * when mail arrives), one architect by name, every architect of a workspace, every architect of
- * every workspace on this Tower, or everything on this Tower.
+ * What a mail grant covers (Decision 4; Spec 2125 section 3; Issue #2105): a workspace's front door
+ * (resolved when mail arrives), one architect by name, every architect of a workspace, every
+ * architect of every workspace on this Tower, everything on this Tower (its architects and
+ * builders), or this Tower's Machine Manager, which no other scope covers.
  */
 export type PeerGrantScope = (typeof PEER_GRANT_SCOPES)[number];
 
-/** The scopes that name no workspace: they cover the whole Tower. */
-const TOWER_WIDE_SCOPES: readonly PeerGrantScope[] = ['every-architect', 'all'];
+/** The scopes that name no workspace: they cover the whole Tower, or, for `manager`, its Machine Manager. */
+const TOWER_WIDE_SCOPES: readonly PeerGrantScope[] = ['every-architect', 'all', 'manager'];
 
 export const PEER_GRANT_SUBJECTS = ['tower', 'coordinator'] as const;
 /** Who a grant is for (Spec 2125 section 3): a peer Tower, by its id, or the account's coordinator role. */
@@ -635,7 +637,7 @@ export function listCoordinatorChanges(
  * | Field | `mail` | `read`, `read-decisions` |
  * |---|---|---|
  * | `scope` | what it covers | `null` |
- * | `workspacePath` | the workspace key; `null` for `all` and `every-architect` | `null` |
+ * | `workspacePath` | the workspace key; `null` for `all`, `every-architect` and `manager` | `null` |
  * | `architect` | set exactly when the scope is `architect` | `null` |
  */
 export interface PeerGrantKey {
@@ -713,7 +715,7 @@ function grantKeyColumns(key: PeerGrantKeyInput): DbPeerGrantKey {
   }
   const scope = oneOf(key.scope, PEER_GRANT_SCOPES, 'grant scope');
   if (TOWER_WIDE_SCOPES.includes(scope) !== (key.workspacePath === null)) {
-    throw new Error(`peer store: a message grant has a workspace exactly when its scope is not 'all' or 'every-architect' (scope ${scope})`);
+    throw new Error(`peer store: a message grant has a workspace exactly when its scope is not 'all', 'every-architect' or 'manager' (scope ${scope})`);
   }
   if ((scope === 'architect') !== (key.architect !== null)) {
     throw new Error(`peer store: a grant names an architect exactly when its scope is 'architect' (scope ${scope})`);
@@ -851,6 +853,16 @@ export interface PeerOutboxRow {
   resolvedAt: number | null;
 }
 
+/**
+ * Whether an outbox row is the Machine Manager's (Issue #2105). Its sending workspace is the
+ * column's `NOT NULL` stand-in for a sender in none, so the row is told apart by its stored sender
+ * address, `manager`, which no other sender has (`manager` is never an agent id's text form).
+ * {@link countHeldOutboxBySender} asks the same of the table in SQL.
+ */
+export function isMachineManagerOutboxRow(row: Pick<PeerOutboxRow, 'fromAddress'>): boolean {
+  return row.fromAddress === MACHINE_MANAGER_ADDRESS;
+}
+
 interface DbPeerOutbox {
   seq: number;
   message_id: string;
@@ -960,12 +972,17 @@ export function listHeldOutbox(db: Database.Database, peerTowerId?: string): Pee
 
 /**
  * How many messages wait at this Tower for a peer, per sending workspace as stored (Spec 1967):
- * a count without reading any message's payload, for the overview built on every refresh.
+ * a count without reading any message's payload, for the overview built on every refresh. The
+ * Machine Manager's are no workspace's ({@link isMachineManagerOutboxRow}), and are left out.
  */
 export function countHeldOutboxBySender(db: Database.Database): Array<{ fromWorkspacePath: string; count: number }> {
   const rows = db
-    .prepare("SELECT from_workspace_path AS path, COUNT(*) AS n FROM peer_outbox WHERE state = 'held' GROUP BY from_workspace_path")
-    .all() as Array<{ path: string; n: number }>;
+    .prepare(
+      `SELECT from_workspace_path AS path, COUNT(*) AS n FROM peer_outbox
+        WHERE state = 'held' AND (from_address IS NULL OR from_address <> ?)
+        GROUP BY from_workspace_path`,
+    )
+    .all(MACHINE_MANAGER_ADDRESS) as Array<{ path: string; n: number }>;
   return rows.map((row) => ({ fromWorkspacePath: row.path, count: row.n }));
 }
 

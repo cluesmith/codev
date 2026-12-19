@@ -29,9 +29,12 @@
  *     otherwise `rate-limited`, with the seconds left in that minute.
  *
  * The answer also says which reads the asker may make (`reads`: `machine`, `agents`,
- * `decisions`; Spec 2125 section 3), so it learns that without spending a query on a refusal.
- * It is trimmed to the 65 536-byte cap and marked `truncated` by its encoder
- * (`encodeDiscoveryAnswer`).
+ * `decisions`; Spec 2125 section 3), so it learns that without spending a query on a refusal, and
+ * whether it may message this Tower's Machine Manager (`manager`, Issue #2105), through the same
+ * matcher and step 13 a message to it meets. The Machine Manager is never among the addresses,
+ * which an older asker would refuse whole over it. The answer is trimmed to the 65 536-byte cap
+ * and marked `truncated` by its encoder (`encodeDiscoveryAnswer`), which never trims `reads` or
+ * `manager`.
  *
  * A query may instead ask for a read (Spec 2125 sections 6 and 7), answered here too, after the
  * same steps 10 to 12:
@@ -55,11 +58,14 @@ import type Database from 'better-sqlite3';
 import {
   PEER_READ_CAPABILITY,
   type PeerDiscoveredAddress,
+  type PeerDiscoveredManager,
   type PeerQueryPayload,
   type PeerQueryWhat,
   type PeerReadName,
   type PeerStatement,
   type PeerWireAddress,
+  type PeerWireMachineManager,
+  type PeerWireRecipient,
 } from '@cluesmith/codev-types';
 import { isSameWorkspace } from '../utils/workspace-address.js';
 import { isWireAddress, readQueryPayload, statementRoles, type ReceiverAnswer } from './contract.js';
@@ -71,6 +77,7 @@ import {
   grantsConsideredFor,
   grantsCounted,
   grantsFor,
+  MACHINE_MANAGER_RECIPIENT,
   matchGrant,
   readsAllowed,
   type GrantsConsidered,
@@ -116,6 +123,8 @@ export interface DiscoveryAnswer {
   addresses: PeerDiscoveredAddress[];
   /** The reads the asker may make here (Spec 2125). */
   reads: PeerReadName[];
+  /** Whether the asker may message this Tower's Machine Manager (Issue #2105). */
+  manager: PeerDiscoveredManager;
 }
 
 /** R's answer to a read it answers: one page, and its JSON as measured against the cap. Encoded by `encodeReadAnswer`. */
@@ -194,6 +203,7 @@ export function discoverAddresses(input: {
       const lookup = input.resolveRecipient(address);
       if (!lookup.found) continue;
       const { recipient } = lookup;
+      if (recipient.kind === 'machine-manager') continue;
       const same =
         isSameWorkspace(recipient.workspacePath, workspace.workspacePath) && recipient.kind === seat.kind && recipient.name === seat.name;
       const match = same ? matchGrant(input.grants, input.considered, recipient, input.world) : null;
@@ -208,6 +218,30 @@ export function discoverAddresses(input: {
   return { addresses: found, covering: [...covering] };
 }
 
+/**
+ * Whether the grants `considered` let the asker message this Tower's Machine Manager now (Issue
+ * #2105), as a message to it meets steps 13 and 14: `no-grant` when no grant admits it (only a
+ * `manager` grant can); `no-such-agent` when one does but step 13 finds none (this Tower runs
+ * none, or it is off); otherwise `yes`, with whether it has a live terminal. Hold grants count, as
+ * for an address: mail they admit is accepted and held for release. `covering` is the grants that
+ * admitted it when it is `yes`, else none.
+ */
+export function discoverManager(input: {
+  grants: readonly PeerGrant[];
+  considered: GrantsConsidered;
+  world: Pick<GrantWorld, 'architectsOf'>;
+  resolveRecipient(address: PeerWireMachineManager): RecipientLookup;
+}): { reach: PeerDiscoveredManager; covering: PeerGrant[] } {
+  const match = matchGrant(input.grants, input.considered, MACHINE_MANAGER_RECIPIENT, input.world);
+  if (match === null) return { reach: { reach: 'no', reason: 'no-grant' }, covering: [] };
+  const lookup = input.resolveRecipient({ kind: 'machine-manager' });
+  if (!lookup.found) return { reach: { reach: 'no', reason: 'no-such-agent' }, covering: [] };
+  if (!('live' in lookup)) {
+    throw new Error("discovery: step 13 resolved the Machine Manager's address to another recipient");
+  }
+  return { reach: { reach: 'yes', live: lookup.live }, covering: match.grants };
+}
+
 /** What answering a query reads. */
 export interface DiscoveryDeps {
   db(): Database.Database;
@@ -217,7 +251,8 @@ export interface DiscoveryDeps {
   registration(): string | null;
   /** This Tower's workspaces and their agents now. */
   workspaces(): readonly DiscoveryWorkspace[];
-  resolveRecipient(address: PeerWireAddress): RecipientLookup;
+  /** Step 13, as a message meets it: a workspace's agent, or this Tower's Machine Manager. */
+  resolveRecipient(address: PeerWireRecipient): RecipientLookup;
   limit: QueryLimit;
   /** What the reads are built from (Spec 2125). */
   reads: PeerReadSources;
@@ -284,19 +319,21 @@ function discover({ deps, request, registration, considered, grants }: QueryCont
   // Refused here, the query was admitted by every grant that counted.
   if (!taken.ok) return refused({ outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec }, admittingSubject(grants));
 
+  const world = deps.world();
   const discovered = discoverAddresses({
     grants,
     considered,
     workspaces: deps.workspaces(),
-    world: deps.world(),
+    world,
     resolveRecipient: (address) => deps.resolveRecipient(address),
   });
+  const manager = discoverManager({ grants, considered, world, resolveRecipient: (address) => deps.resolveRecipient(address) });
   // Answered, it was admitted by the grants that put something in the answer: those covering a
-  // listed address, and the read grants, each of which adds what may be read. An answer with
-  // nothing in it was admitted by every grant that counted.
-  const contributing = [...discovered.covering, ...grants.filter((g) => g.capability !== 'mail')];
+  // listed address or a reachable Machine Manager, and the read grants, each of which adds what
+  // may be read. An answer with nothing in it was admitted by every grant that counted.
+  const contributing = [...discovered.covering, ...manager.covering, ...grants.filter((g) => g.capability !== 'mail')];
   return {
-    answer: { outcome: 'answered', addresses: discovered.addresses, reads: readsAllowed(grants, considered) },
+    answer: { outcome: 'answered', addresses: discovered.addresses, reads: readsAllowed(grants, considered), manager: manager.reach },
     admittedBy: admittingSubject(contributing.length > 0 ? contributing : grants),
   };
 }

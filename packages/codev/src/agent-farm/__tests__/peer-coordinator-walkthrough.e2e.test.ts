@@ -100,7 +100,7 @@ const { getTowerClient } = await import('../lib/tower-client.js');
 
 const HUMAN = '--a-human-explicitly-approved-this';
 const TO_FRONT_DOOR = 'afx://beta/codev:architect';
-const BUNDLE_MAY = 'may message every architect here and read this Tower';
+const BUNDLE_MAY = 'may message every architect and the Machine Manager here and read this Tower';
 const NOTHING_MAY = 'may not message or read this Tower';
 const TURN_OFF = 'To turn it off for this machine: afx peer coordinator deny';
 const UNDO = 'A person at this machine turns it back on with: afx peer coordinator allow';
@@ -687,7 +687,8 @@ describe("Spec 2402: connecting is the account's coordinator's yes, end to end",
       new RegExp(`^\\[ok\\] ${escaped(`The account's coordinator (now alpha) ${BUNDLE_MAY}`)}: as set at this machine on ${TIME}\\. ${escaped(TURN_OFF)}$`),
     );
     expect(settings()?.coordinator_answer).toBe('allow');
-    expect(roleGrants()).toEqual(['mail', 'read', 'read-decisions']);
+    // The bundle's two mail grants: every architect, and the Machine Manager (Issue #2105).
+    expect(roleGrants()).toEqual(['mail', 'mail', 'read', 'read-decisions']);
     await expectDelivered();
     await expectReadsAnswered();
 
@@ -711,7 +712,7 @@ describe("Spec 2402: connecting is the account's coordinator's yes, end to end",
 
     const narrowed = await afx(b, personOnBeta(), 'peer', 'revoke', '--coordinator', '--read-decisions');
     expect(narrowed.exitCode, printed(narrowed)).toBeNull();
-    expect(roleGrants()).toEqual(['mail', 'read']);
+    expect(roleGrants()).toEqual(['mail', 'mail', 'read']);
     expect(settings()?.coordinator_answer).toBe('grant');
 
     const narrowedHolds = async () => {
@@ -726,12 +727,19 @@ describe("Spec 2402: connecting is the account's coordinator's yes, end to end",
 
     const noRead = await afx(b, personOnBeta(), 'peer', 'revoke', '--coordinator', '--read');
     expect(noRead.exitCode, printed(noRead)).toBeNull();
-    expect(roleGrants()).toEqual(['mail']);
+    expect(roleGrants()).toEqual(['mail', 'mail']);
     expect(settings()?.coordinator_answer).toBe('grant');
     await expectReadRefused('machine', 'no-grant');
     await expectDelivered();
 
-    const noMail = await afx(b, personOnBeta(), 'peer', 'revoke', '--coordinator', '--architects');
+    const noArchitects = await afx(b, personOnBeta(), 'peer', 'revoke', '--coordinator', '--architects');
+    expect(noArchitects.exitCode, printed(noArchitects)).toBeNull();
+    // The Machine Manager is a grant of its own (Issue #2105): it stays, so this is no no yet.
+    expect(roleGrants()).toEqual(['mail']);
+    expect(settings()?.coordinator_answer).toBe('grant');
+    expect(await expectRefused('no-grant')).toContain(NO_GRANT);
+
+    const noMail = await afx(b, personOnBeta(), 'peer', 'revoke', '--coordinator', 'manager');
     expect(noMail.exitCode, printed(noMail)).toBeNull();
     expect(roleGrants()).toEqual([]);
     expect(settings()?.coordinator_answer).toBe('deny');

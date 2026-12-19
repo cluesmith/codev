@@ -20,8 +20,9 @@
  * - Test 12: `afx send manager` from an architect, a builder and a shell in no workspace is
  *   delivered onto its clean prompt; held `busy` while its prompt is occupied and drained once
  *   it clears; held `no-live-pty` while it is stopped and drained after it starts again.
- * - Test 14: `afx://devvm/manager` is refused as not deliverable; `afx://mbp/manager` is
- *   delivered locally; the Machine Manager sending to another Tower is refused.
+ * - Test 14: `afx://devvm/manager` reaches devvm, which runs no Machine Manager and refuses it
+ *   `no-such-agent` (Issue #2105); `afx://mbp/manager` is delivered locally; the Machine Manager
+ *   sends to an architect on another Tower, and never to a builder there.
  * - Test 13: from the Machine Manager, `live:architect` is delivered with the Machine Manager's header
  *   and the `afx send manager` reply line; bare `architect`, a bare id and `--all` are refused
  *   with "name the workspace".
@@ -266,11 +267,14 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   // Test 14: between Towers
   // -------------------------------------------------------------------------
 
-  it('test 14: another Tower\'s manager is refused; this Tower\'s, named in full, is delivered here', async () => {
+  it('test 14: another Tower\'s manager is sent to, and devvm, which runs none, refuses it; this Tower\'s, named in full, is delivered here', async () => {
     const refused = await sendAs(architect, 'afx://devvm/manager', 'To devvm\'s Machine Manager');
     expect(refused.exitCode).toBe(1);
-    expect(printed(refused)).toContain('cannot be reached from another Tower yet');
+    expect(printed(refused)).toContain('Refused by devvm: its Machine Manager cannot take mail: it runs none, or it is off there.');
     expect(mail().some((row) => row.body === 'To devvm\'s Machine Manager')).toBe(false);
+    expect(a.readDb((db) => db.prepare("SELECT state, last_reason FROM peer_outbox WHERE to_address = 'afx://devvm/manager'").all())).toEqual([
+      { state: 'refused', last_reason: 'no-such-agent' },
+    ]);
 
     await draw('ready');
     const body = 'To my own Machine Manager, the long way';
@@ -280,11 +284,17 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     expect(mailWithBody(body)).toMatchObject({ workspace_path: null, to_agent: 'manager' });
   });
 
-  it('test 14: the Machine Manager sending to another Tower is refused, with nothing stored', async () => {
-    const run = await sendAs(machineManager, 'afx://devvm/codev:architect', 'From the Machine Manager to devvm');
-    expect(run.exitCode).toBe(1);
-    expect(printed(run)).toContain('The Machine Manager sends to agents on this Tower only');
-    expect(a.readDb((db) => db.prepare('SELECT COUNT(*) AS n FROM peer_outbox').get())).toEqual({ n: 0 });
+  it('test 14: the Machine Manager sends to an architect on another Tower as itself, and never to a builder there', async () => {
+    await sendAs(machineManager, 'afx://devvm/codev:architect', 'From the Machine Manager to devvm');
+    // It left this Tower, stated as the Machine Manager: what devvm answers is its own.
+    expect(
+      a.readDb((db) => db.prepare("SELECT from_address, from_agent, from_workspace_path FROM peer_outbox WHERE to_address = 'afx://devvm/codev:architect'").all()),
+    ).toEqual([{ from_address: 'manager', from_agent: 'manager', from_workspace_path: 'unknown' }]);
+
+    const toBuilder = await sendAs(machineManager, 'afx://devvm/codev:spir-77', 'From the Machine Manager to a builder on devvm');
+    expect(toBuilder.exitCode).toBe(1);
+    expect(printed(toBuilder)).toContain('The Machine Manager writes to architects and Machine Managers on other Towers, not to builders there.');
+    expect(a.readDb((db) => db.prepare("SELECT COUNT(*) AS n FROM peer_outbox WHERE to_address = 'afx://devvm/codev:spir-77'").get())).toEqual({ n: 0 });
   });
 
   // -------------------------------------------------------------------------

@@ -42,7 +42,7 @@ import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 
 // `workspace` is set to WS before each test; a hoisted block runs before `resolve` is imported.
 const holder = vi.hoisted(() => ({ db: null as unknown as Database.Database, port: 0, workspace: '' }));
-const drains = vi.hoisted(() => ({ scheduled: [] as Array<[string, string]> }));
+const drains = vi.hoisted(() => ({ scheduled: [] as Array<[string | null, string]> }));
 const out = vi.hoisted(() => ({ lines: [] as string[] }));
 
 vi.mock('../db/index.js', () => ({ getGlobalDb: () => holder.db, getDb: () => holder.db, closeDb: vi.fn() }));
@@ -52,7 +52,7 @@ vi.mock('../lib/cloud-config.js', () => ({
 vi.mock('../servers/mailbox-wiring.js', async (importActual) => ({
   ...(await importActual<typeof import('../servers/mailbox-wiring.js')>()),
   getMailboxDrainer: () => ({
-    scheduleDrain: async (workspacePath: string, toAgent: string) => {
+    scheduleDrain: async (workspacePath: string | null, toAgent: string) => {
       drains.scheduled.push([workspacePath, toAgent]);
     },
   }),
@@ -206,6 +206,34 @@ function fromDevvm(options: { releaseHold: boolean; workspacePath?: string; mess
   return result.row.id;
 }
 
+/**
+ * Mail from devvm to the Machine Manager here (Issue #2105), as the receiver stores it: machine
+ * scope, from an architect there or from devvm's own Machine Manager.
+ */
+function toManagerFromDevvm(options: { releaseHold: boolean; fromManager?: boolean }): string {
+  const result = mailbox.enqueueRemote(holder.db, {
+    workspacePath: null,
+    toAgent: 'manager',
+    body: 'remote body',
+    formattedMessage: '[remote] remote body',
+    reason: options.releaseHold ? null : 'no-live-pty',
+    releaseHold: options.releaseHold,
+    remote: {
+      sender: {
+        towerId: DEVVM,
+        towerSlug: 'devvm',
+        address: options.fromManager ? { kind: 'machine-manager' } : { workspace: 'codev', kind: 'architect', name: 'main' },
+      },
+      messageId: randomUUID(),
+      ownerEmail: 'ana@example.com',
+      payloadSha256: 'e'.repeat(64),
+      sentAt: Date.now(),
+    },
+  });
+  if (!result.accepted) throw new Error('expected a new remote row');
+  return result.row.id;
+}
+
 /** A message this workspace sent to devvm, waiting here: real payload bytes, with a body. */
 function forDevvm(fromWorkspacePath = WS): store.PeerOutboxRow {
   const sentAt = Date.now();
@@ -223,6 +251,30 @@ function forDevvm(fromWorkspacePath = WS): store.PeerOutboxRow {
       sentAt,
       fromWorkspacePath,
       fromAgent: machine ? null : 'architect:main',
+    },
+    sentAt,
+  );
+}
+
+/**
+ * A message the Machine Manager sent to devvm's, waiting here (Issue #2105): its sending
+ * workspace is the send route's stand-in for none, and its stored sender is `manager`.
+ */
+function fromManagerForDevvm(): store.PeerOutboxRow {
+  const sentAt = Date.now();
+  const encoded = encodeMessagePayload({ sentAt, to: { kind: 'machine-manager' }, from: { kind: 'machine-manager' }, body: BODY });
+  if (!encoded.ok) throw new Error('the test payload did not encode');
+  return store.insertOutbox(
+    holder.db,
+    {
+      messageId: randomUUID(),
+      peerTowerId: DEVVM,
+      toAddress: 'afx://devvm/manager',
+      fromAddress: 'manager',
+      payload: encoded.bytes,
+      sentAt,
+      fromWorkspacePath: 'unknown',
+      fromAgent: 'manager',
     },
     sentAt,
   );
@@ -722,6 +774,110 @@ describe('afx inbox release', () => {
     expect(await call('POST', `/api/inbox/${heldLocally()}/release`, { humanApproved: true })).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
     expect(mailbox.getById(holder.db, id)).toMatchObject({ release_hold: 1, released_at: null });
     expect(drains.scheduled).toEqual([]);
+  });
+});
+
+describe("Issue #2105: mail from another Tower to the Machine Manager", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is listed by afx inbox in its terminal, named as its header names it, and by no workspace's", async () => {
+    const forRelease = toManagerFromDevvm({ releaseHold: true });
+    const atGate = toManagerFromDevvm({ releaseHold: false, fromManager: true });
+    vi.stubEnv('CODEV_MACHINE_MANAGER', '1');
+
+    await inboxList();
+
+    const listed = groups();
+    expect([...listed.keys()]).toEqual(['Waiting for a local agent (1)', 'Held for release (1)']);
+    const text = (title: string) => (listed.get(title) ?? []).join('\n');
+    expect(text('Waiting for a local agent (1)')).toContain(atGate);
+    expect(text('Waiting for a local agent (1)')).toContain('afx://devvm/manager (ana@example.com) → manager');
+    expect(text('Held for release (1)')).toContain(forRelease);
+    expect(text('Held for release (1)')).toContain('afx://devvm/codev:architect:main (ana@example.com) → manager');
+
+    vi.unstubAllEnvs();
+    out.lines = [];
+    await inboxList();
+    expect(out.lines.join('\n')).not.toContain(forRelease);
+    expect(out.lines.join('\n')).not.toContain(atGate);
+  });
+
+  it('is released by a human with the flag, and drained in machine scope', async () => {
+    const id = toManagerFromDevvm({ releaseHold: true });
+    await inboxRelease(id, { humanApproved: true });
+    expect(out.lines).toContain(`ok Released message ${id}: it is delivered to manager through the gate, once that agent's prompt is clear.`);
+    const row = mailbox.getById(holder.db, id)!;
+    expect(row).toMatchObject({ workspace_path: null, to_agent: 'manager', status: 'held', release_hold: 0 });
+    expect(row.released_at).not.toBeNull();
+    expect(drains.scheduled).toEqual([[null, 'manager']]);
+    expect(broadcasts.map((b) => b.body)).toEqual(['released']);
+  });
+
+  it('afx inbox show names its sender in full and how a human releases it', async () => {
+    const id = toManagerFromDevvm({ releaseHold: true, fromManager: true });
+    await inboxShow(id);
+    expect(out.lines).toContain('kv From → To :: afx://devvm/manager → manager');
+    expect(out.lines).toContain("kv Release :: a human's decision: afx inbox release " + id + ' --a-human-explicitly-approved-this');
+  });
+});
+
+describe("Issue #2105: the Machine Manager's mail waiting here for a peer", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('GET /api/peer/outbox?scope=machine lists Manager and quota-watch mail; no workspace lists either', async () => {
+    const its = fromManagerForDevvm();
+    const alarm = forDevvm(store.QUOTA_WATCH_OUTBOX_WORKSPACE);
+    const mine = forDevvm(WS);
+    forDevvm('unknown');
+
+    const machine = await call('GET', '/api/peer/outbox?scope=machine');
+    expect(machine.status).toBe(200);
+    const listed = machine.body.messages as Array<Record<string, unknown>>;
+    expect(listed).toHaveLength(2);
+    expect(listed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: its.messageId, fromAgent: 'manager', to: 'afx://devvm/manager' }),
+      expect.objectContaining({ id: alarm.messageId, fromAgent: null, workspacePath: store.QUOTA_WATCH_OUTBOX_WORKSPACE }),
+    ]));
+    expect(JSON.stringify(machine.body)).not.toContain(BODY);
+
+    const unknown = (await call('GET', '/api/peer/outbox?workspace=unknown')).body.messages as Array<{ id: string }>;
+    expect(unknown.map((m) => m.id)).not.toContain(its.messageId);
+    const workspace = (await call('GET', `/api/peer/outbox?workspace=${encodeURIComponent(WS)}`)).body.messages as Array<{ id: string }>;
+    expect(workspace.map((m) => m.id)).toEqual([mine.messageId]);
+    expect(countWaitingForPeer(holder.db, 'unknown')).toBe(1);
+    expect(heldOutboxForWorkspace(holder.db, 'unknown').map((r) => r.messageId)).not.toContain(its.messageId);
+
+    // The workspace-prefixed route lists its workspace's alone, whatever scope the query names.
+    const prefixed = `/workspace/${Buffer.from(WS).toString('base64url')}/api/peer/outbox?scope=machine`;
+    expect(((await call('GET', prefixed)).body.messages as Array<{ id: string }>).map((m) => m.id)).toEqual([mine.messageId]);
+  });
+
+  it.each([
+    ['both a scope and a workspace', `/api/peer/outbox?scope=machine&workspace=${encodeURIComponent(WS)}`, 'Give either ?scope=machine or ?workspace=, not both.'],
+    ['a scope it does not know', '/api/peer/outbox?scope=all', "'scope' can only be 'machine'."],
+    ['neither', '/api/peer/outbox', "'workspace' is required, or ?scope=machine for the Machine Manager's."],
+  ])('refuses %s', async (_name, path, message) => {
+    expect(await call('GET', path)).toEqual({ status: 400, body: { error: 'INVALID_PARAMS', message } });
+  });
+
+  it('afx inbox in its terminal lists them as its own group; a workspace\'s afx inbox does not', async () => {
+    const its = fromManagerForDevvm();
+    vi.stubEnv('CODEV_MACHINE_MANAGER', '1');
+    await inboxList();
+    const listed = groups();
+    expect([...listed.keys()]).toEqual(['Waiting for a peer (1)']);
+    const text = (listed.get('Waiting for a peer (1)') ?? []).join('\n');
+    expect(text).toContain(its.messageId);
+    expect(text).toContain('manager → afx://devvm/manager');
+
+    vi.unstubAllEnvs();
+    out.lines = [];
+    await inboxList();
+    expect(out.lines.join('\n')).not.toContain(its.messageId);
   });
 });
 

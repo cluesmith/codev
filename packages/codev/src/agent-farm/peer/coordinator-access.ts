@@ -41,12 +41,15 @@ export interface BundleGrant {
 const ROLE_KEY = { subject: 'coordinator', peerTowerId: null, workspacePath: null, architect: null } as const;
 
 /**
- * The yes bundle (Spec 2125 section 3): with the account's coordinator as subject, mail to every
- * architect here, delivered; the `machine` and `agents` reads; the `decisions` read. What the role
- * may do by default (Spec 2402), and what a yes stores.
+ * The yes bundle (Spec 2125 section 3; Issue #2105): with the account's coordinator as subject,
+ * mail to every architect here and to the Machine Manager here, delivered; the `machine` and
+ * `agents` reads; the `decisions` read. What the role may do by default (Spec 2402), and what a yes
+ * stores. A role that said yes before the Machine Manager was in it was given its `manager` grant
+ * by migration v38.
  */
 export const COORDINATOR_BUNDLE: readonly BundleGrant[] = [
   { key: { ...ROLE_KEY, capability: 'mail', scope: 'every-architect' }, mode: 'deliver' },
+  { key: { ...ROLE_KEY, capability: 'mail', scope: 'manager' }, mode: 'deliver' },
   { key: { ...ROLE_KEY, capability: 'read', scope: null }, mode: null },
   { key: { ...ROLE_KEY, capability: 'read-decisions', scope: null }, mode: null },
 ];

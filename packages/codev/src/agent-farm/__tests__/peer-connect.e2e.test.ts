@@ -78,7 +78,7 @@ vi.mock('../../lib/cli-prompts.js', async (importOriginal) => ({
 const { runAgentFarm } = await import('../cli.js');
 const { towerRegister } = await import('../commands/tower-cloud.js');
 
-const BUNDLE_MAY = 'may message every architect here and read this Tower';
+const BUNDLE_MAY = 'may message every architect and the Machine Manager here and read this Tower';
 const TURN_OFF = 'To turn it off for this machine: afx peer coordinator deny';
 const UNDO = 'A person at this machine turns it back on with: afx peer coordinator allow';
 /** Connect's line on a connect with the default: the connect is the why. */

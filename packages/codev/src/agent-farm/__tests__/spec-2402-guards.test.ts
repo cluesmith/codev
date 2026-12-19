@@ -178,7 +178,8 @@ class Tower {
       world: () => this.world,
       registration: () => this.registration,
       limits: () => ({ acceptedPerPeerPerMinute: 1_000, undeliveredPerPeer: 1_000 }),
-      resolveRecipient: (address) => this.lookup(address),
+      // This Tower runs no Machine Manager (Issue #2105 lets a payload name one).
+      resolveRecipient: (address): RecipientLookup => (address.kind === 'machine-manager' ? { found: false, reason: 'no-such-agent' } : this.lookup(address)),
       discoverable: () => [
         {
           workspacePath: CODEV,

@@ -180,7 +180,7 @@ class Pipeline {
       registration: () => null,
       limits: () => this.rLimits,
       resolveRecipient: (address): RecipientLookup =>
-        address.workspace === 'codev' && address.kind === 'architect' && (address.name ?? 'main') === 'main'
+        address.kind === 'architect' && address.workspace === 'codev' && (address.name ?? 'main') === 'main'
           ? { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name: 'main' }, workspaceRunning: true }
           : { found: false, reason: 'no-such-agent' },
       reads: NO_READS,
