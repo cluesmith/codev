@@ -43,3 +43,11 @@
 - `servers/attention/ice-due.ts`: `sweepIceDue`/`startIceDue`, every 5 s, started after reconcile beside the follow-up sweep and stopped with it. Running workspaces only; a copy awaiting cutover waits. Claim and line in one transaction; a save that throws undoes the claim and is retried on the next sweep. An item with no architect to tell comes back with no line.
 - The line goes through Tower's own tab save (`saveAttentionTabLine`, newly exported from tower-routes.ts), so it carries the owner's frame, like the routes' ice lines.
 - Tests: `attention-ice-due.test.ts` (8). Build and full tests passed porch's checks (5ecb66f71).
+
+## Manager phase (20 Dec)
+- `AttentionState.iced` (since, epoch ms) and `waits` false on ice; `now.iceUntil` carries the date for the line. New changes `iced` (detail: until ISO or null) and `thawed`. A thaw is not told when the item got a word in the same comparison (ruled/worded only); closed while on ice is `closed` only.
+- `thawed` wakes as `WAITING` when the item waits as last compared; `iced` always rides. Filed then iced before the manager was told: no wake.
+- Words: "the person put it on ice until they say" / "until 24 Dec 2026 17:30" (local time), "back from ice".
+- Deviation from the plan: `itemEntries` does not take an ice map. The items it gets already carry `onIce` (laid over in `withItemThreads` in the tower phase), so the comparison reads that one source.
+- A start or end on ice that is not a time fails the workspace's comparison (as a bad Track time does), rather than be found changed every tick.
+- Role: one bullet in "Notifying the person" of codev-skeleton/roles/machine-manager.md. Tests: spec-2496-manager.test.ts (16).
