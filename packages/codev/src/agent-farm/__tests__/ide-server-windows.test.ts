@@ -171,7 +171,9 @@ describe('buildIdeServerEnv on Windows', () => {
   it('POSIX: unchanged', () => {
     forceHostPlatform('linux');
     const nodeDir = path.dirname(process.execPath);
-    expect(buildIdeServerEnv({ PATH: '/usr/bin' }).PATH).toBe(`${nodeDir}${path.delimiter}/usr/bin`);
+    // Issue #2485: a directory that is never the running Node's (a system Node lives in /usr/bin).
+    const other = path.join(nodeDir, 'codev-test-not-node');
+    expect(buildIdeServerEnv({ PATH: other }).PATH).toBe(`${nodeDir}${path.delimiter}${other}`);
   });
 });
 
