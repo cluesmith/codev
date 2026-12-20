@@ -65,6 +65,9 @@ import { formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, TOWER_FRAME_D
  * imports the terminal layer.
  */
 export interface DeliverySession {
+  /** A modern session's adopted replay has not yet been redrawn or delivered to. */
+  readonly needsAdoptedRedraw?: boolean;
+  noteDeliveredFromComposer?(): void;
   /**
    * The live terminal/session id — the key of the per-terminal submission lock the write
    * edge takes (Issue #1365). `PtySession` already carries it; a test double MUST supply a
@@ -211,7 +214,7 @@ export interface DeliveryPorts {
    * `false` when it did nothing. Writes no byte to the app's input. Optional so that test ports need not model
    * it; a port without it never nudges.
    */
-  requestRepaint?(session: DeliverySession, profile: GateProfile): Promise<boolean>;
+  requestRepaint?(session: DeliverySession, profile: GateProfile, detail: GateVerdict['detail']): Promise<boolean>;
   /**
    * Write a formatted message (text + Enter, unless `noEnter`) to the session as ONE
    * submission on the session's per-terminal lock, and report what actually happened.
@@ -1085,6 +1088,8 @@ export async function deliverAgentMail(
     memo?.set(cacheKey, { session, token: tokenBefore, verdict });
   }
 
+  // Issue #2507: a torn adoption can also look occupied when a later rule encloses status
+  // chrome. Only a modern, seeded adoption may request a viewer redraw on user-text.
   // Issue #2164: a screen with no bounded composer never changes while the app is idle, so
   // this hold would never clear by itself. After a Tower restart that is usually not the app's
   // screen at all but the mirror's rebuild from a replay too short to hold the app's last full
@@ -1092,8 +1097,8 @@ export async function deliverAgentMail(
   // the second 10 s after the first, Issue #2234), then
   // read the screen again and carry on as usual: deliver if it is clean, hold if not. The
   // TOCTOU samples are re-taken for the new read; nothing between them has been written.
-  if (!verdict.clean && isUnverifiedScreen(verdict.detail) && ports.requestRepaint) {
-    if (await ports.requestRepaint(session, profile)) {
+  if (!verdict.clean && (isUnverifiedScreen(verdict.detail) || (session.needsAdoptedRedraw && verdict.detail === 'user-text')) && ports.requestRepaint) {
+    if (await ports.requestRepaint(session, profile, verdict.detail)) {
       tokenBefore = ringToken(session, profile);
       inputSeqBefore = session.inputSeq;
       verdict = await ports.classify(session, profile);
@@ -1434,6 +1439,7 @@ export async function deliverAgentMail(
     ports.onHeldStateChange(workspacePath);
     return { delivered: [], reason: null };
   }
+  session.noteDeliveredFromComposer?.();
   ports.broadcast(broadcastForRow(current, ports.now()));
   ports.onHeldStateChange(workspacePath); // a held row left the set → refresh the indicator count
   ports.log(`[inbox] delivered ${row.id} → ${toAgent} @ ${scopeLabel(workspacePath)}`);

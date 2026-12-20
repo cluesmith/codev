@@ -478,6 +478,7 @@ export class PtySession extends EventEmitter {
   // Issue #2210: the screen mirror was rebuilt from a replay and the app has not been asked to draw
   // since, so what a window is sent may be a mix of old frames. See {@link screenRebuilt}.
   private _screenRebuilt = false;
+  private adoptedRedrawQuietUntil = Number.NEGATIVE_INFINITY;
   // Issue #2210: the redraw a window asked for, until it is done, and when the last one began.
   private viewerRedraw: Promise<ViewerRedrawOutcome> | null = null;
   private viewerRedrawAt = Number.NEGATIVE_INFINITY;
@@ -698,7 +699,10 @@ export class PtySession extends EventEmitter {
     // armed. The in-place reconnect keeps its mirror and leaves the arm as it was: a session
     // adopted moments before still holds the rebuilt mirror.
     if (options.adopted) this.armRepaintNudge('adopted');
-    if (options.adopted && screenSeed.length > 0) this._screenRebuilt = true;
+    if (options.adopted && screenSeed.length > 0) {
+      this._screenRebuilt = true;
+      if (client.reportsGaps) this.adoptedRedrawQuietUntil = this.clock() + VIEWER_REDRAW_INPUT_PAUSE_MS;
+    }
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
     // size is the one Tower should be driving toward; adopting the shellper's above only fixed
@@ -1302,6 +1306,7 @@ export class PtySession extends EventEmitter {
     // The app draws at a new size; the same size raises no signal and makes it draw nothing.
     if (cols !== this.cols || rows !== this.rows) {
       this._screenRebuilt = false;
+      this.adoptedRedrawQuietUntil = Number.NEGATIVE_INFINITY;
       this._lastResizeAt = this.clock();
     }
     this.cols = cols;
@@ -1481,6 +1486,31 @@ export class PtySession extends EventEmitter {
     return this._screenRebuilt;
   }
 
+  /** A seeded adoption can look occupied because its lower rule never made it into the replay. */
+  get needsAdoptedRedraw(): boolean {
+    return this._screenRebuilt && this.adoptedRedrawQuietUntil !== Number.NEGATIVE_INFINITY
+      && this.shellperClient?.reportsGaps === true;
+  }
+
+  async requestAdoptedRedraw(): Promise<boolean | undefined> {
+    if (!this.needsAdoptedRedraw) return undefined;
+    // Leave the hold alone until the next drain instead of blocking the drainer behind typing.
+    if (!this.adoptedRedrawSettled() || this.clock() < this.viewerRedrawAt + VIEWER_REDRAW_GAP_MS) return false;
+    const outcome = await this.requestRedraw();
+    if (!this._screenRebuilt && this._repaintNudgeCause === 'adopted') this.noteComposerShown();
+    return outcome === 'drew';
+  }
+
+  noteDeliveredFromComposer(): void {
+    if (!this.needsAdoptedRedraw) return;
+    this.adoptedRedrawQuietUntil = Number.NEGATIVE_INFINITY;
+    this.noteComposerShown();
+  }
+
+  private adoptedRedrawSettled(): boolean {
+    return this.clock() >= Math.max(this.adoptedRedrawQuietUntil, this._lastInputAt + VIEWER_REDRAW_INPUT_PAUSE_MS);
+  }
+
   /**
    * A window asks for the app's real picture (Issue #2210): the person pressed Refresh, or the
    * replay it opened on could not be one. Runs {@link redrawForViewer}, but never while a person is
@@ -1494,7 +1524,10 @@ export class PtySession extends EventEmitter {
 
   private async redrawWhenAllowed(): Promise<ViewerRedrawOutcome> {
     for (;;) {
-      const allowedAt = Math.max(this._lastInputAt + VIEWER_REDRAW_INPUT_PAUSE_MS, this.viewerRedrawAt + VIEWER_REDRAW_GAP_MS);
+      // Like manual Refresh, this only sees input observed by this Tower. After adoption
+      // the previous Tower's input clock is unavailable, so allow a full quiet window first.
+      const allowedAt = Math.max(this._lastInputAt + VIEWER_REDRAW_INPUT_PAUSE_MS,
+        this.viewerRedrawAt + VIEWER_REDRAW_GAP_MS, this.adoptedRedrawQuietUntil);
       const wait = allowedAt - this.clock();
       if (wait <= 0) break;
       await new Promise<void>((resolve) => { setTimeout(resolve, wait).unref?.(); });
@@ -1520,6 +1553,8 @@ export class PtySession extends EventEmitter {
    */
   async redrawForViewer(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<ViewerRedrawOutcome> {
     if (this._gateScreen) await this._gateScreen.read();
+    // A keystroke can arrive while the screen write queue is flushing.
+    if (this.needsAdoptedRedraw && !this.adoptedRedrawSettled()) return 'unavailable';
     if (this._repaintNudgeInFlight) return 'in-flight';
     if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return 'unavailable';
     const cols = this.cols;

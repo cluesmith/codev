@@ -254,7 +254,7 @@ export async function classifyAgentScreen(session: DeliverySession, profile: Gat
     verdict = { clean: false, reason: 'busy', detail: 'no-composer-marker' };
   }
   const pty = session as PtySession;
-  if ((verdict.clean || verdict.detail === 'user-text') && typeof pty.noteComposerShown === 'function') {
+  if (!pty.needsAdoptedRedraw && (verdict.clean || verdict.detail === 'user-text') && typeof pty.noteComposerShown === 'function') {
     pty.noteComposerShown();
   }
   if (!isUnverifiedScreen(verdict.detail)) repaintSkipLogged.delete(session);
@@ -358,8 +358,19 @@ const repaintSkipLogged = new WeakSet<DeliverySession>();
  * text), naming which of `profile`'s anchors failed, so a hold nothing will redraw explains itself
  * without anyone reading the screen.
  */
-export async function requestRepaintForSession(session: DeliverySession, log: LogFn, profile: GateProfile): Promise<boolean> {
+export async function requestRepaintForSession(
+  session: DeliverySession, log: LogFn, profile: GateProfile, detail?: GateVerdict['detail'],
+): Promise<boolean> {
   const pty = session as PtySession;
+  if (detail !== undefined && pty.needsAdoptedRedraw) {
+    const redrew = await pty.requestAdoptedRedraw();
+    if (redrew !== undefined) {
+      if (redrew) log('INFO', `[inbox] redrew adopted terminal ${pty.id} before rechecking ${detail}`);
+      return redrew;
+    }
+  }
+  // An ordinary draft is not a request for the old mailbox nudge or replay reread.
+  if (detail === 'user-text') return false;
   // Issue #1897: a session process older than #2234's fix cuts large draws short on their way here,
   // its answer to a redraw request included, so asking would only cut the copy again. Its replay
   // holds every byte: rebuild the copy from that instead, and never ask.
@@ -612,7 +623,7 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.
     composerFingerprint: (session, profile) => composerFingerprintForSession(session, profile),
     // Issue #2164: one redraw for an app Tower adopted from a replay that holds no current frame.
-    requestRepaint: (session, profile) => requestRepaintForSession(session, log, profile),
+    requestRepaint: (session, profile, detail) => requestRepaintForSession(session, log, profile, detail),
     // Issue #1365: the write edge takes the session's per-terminal submission lock as a
     // LEAF inside the per-agent serializer, so a gated delivery and a concurrent
     // `--interrupt`/`--escape` can no longer interleave. The precheck is the delivery
