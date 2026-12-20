@@ -35,7 +35,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:56:06.653Z'
-updated_at: '2026-12-20T01:20:15.436Z'
+updated_at: '2026-12-20T01:21:35.668Z'
 context_refreshes:
   - boundary: plan-phase:tower
     offered_at: '2026-12-19T22:55:41.416Z'
@@ -58,3 +58,8 @@ context_refreshes:
   - boundary: enter:review
     offered_at: '2026-12-20T01:19:25.942Z'
     acknowledged_at: '2026-12-20T01:20:15.398Z'
+pr_history:
+  - phase: review
+    pr_number: 2513
+    branch: builder/aspir-2496
+    created_at: '2026-12-20T01:21:35.639Z'
