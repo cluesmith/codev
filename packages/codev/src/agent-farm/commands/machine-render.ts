@@ -384,15 +384,19 @@ function requestState(request: DecisionRequest & { setAside: boolean }): string 
  * The `decisions` read as lines for a person: each workspace's open items, its question, its
  * ruling, its recommended word and its Impact line, and on this Tower its requests, under how many wait on the owner (Spec 2209: the count every
  * other place gives), and its Decisions file's problems (Issue #2437); when Tower first saw each item, and the
- * owner's recent answers in their own words (Issue #2449). Pure.
+ * owner's recent answers in their own words (Issue #2449). Items on ice (Spec 2496) are out of the count and listed
+ * after the others, under "On ice". Pure.
  */
 export function renderMachineDecisions(read: AttentionRead): string[] {
   const lines: string[] = ['Attention'];
   if (read.workspaces.length === 0) lines.push('  no workspaces');
   for (const w of read.workspaces) {
     const requests = w.requests ?? [];
+    // Spec 2496: an item on ice waits on nobody; it is listed after the others, under "On ice".
+    const iced = (w.items ?? []).filter((item) => item.onIce);
+    const listed = (w.items ?? []).filter((item) => !item.onIce);
     const waiting =
-      (w.items ?? []).filter((item) => item.currentRuling === '').length
+      listed.filter((item) => item.currentRuling === '').length
       + requests.filter((request) => !request.setAside && request.waitingOn === 'owner').length;
     // Issue #2437: never "nothing waiting" while the file holds items outside ## Open; its file problem line, next, names them.
     const hidden = (w.problems ?? []).includes('items-outside-open');
@@ -403,7 +407,7 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
     ];
     lines.push(`  ${w.name}: ${w.path}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`);
     for (const problem of w.problems ?? []) lines.push(`    file problem: ${fileProblemWords(problem, w.outsideOpen ?? [])}`);
-    for (const item of w.items ?? []) {
+    for (const item of listed) {
       lines.push(`    ${coded(item.code, `${item.id}: ${item.question}`)}`);
       const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;
       // Issue #2449: Tower's own record of when it first saw the item; absent from an older Tower.
@@ -412,6 +416,12 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
       // Issue #2435: absent from a Tower older than it, and then not shown.
       if (typeof item.recommended === 'string' && item.recommended !== '') lines.push(`      recommended: ${item.recommended}`);
       if (typeof item.impact === 'string') lines.push(`      impact: ${item.impact}`);
+    }
+    if (iced.length > 0) lines.push('    On ice');
+    for (const item of iced) {
+      lines.push(`      ${coded(item.code, `${item.id}: ${item.question}`)}`);
+      const { since, until } = item.onIce!;
+      lines.push(`        on ice since ${ago(since)}, ${until === null ? 'until you say' : `until ${until}`}`);
     }
     // Issue #2449: your recent answers in your own words, newest first; absent from an older Tower.
     for (const answer of w.ownWords ?? []) {

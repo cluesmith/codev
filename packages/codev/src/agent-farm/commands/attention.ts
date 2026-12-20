@@ -5,7 +5,8 @@
  * 2303, `attention-history.ts`). Both take a request's id too (Spec 2269): the owner's request to
  * `main`, whose thread is all in Tower. `afx attention requests` lists the workspace's. `afx attention
  * track` sets one aside and has the Machine Manager follow it; `afx attention tracked` prints every
- * workspace's tracked ones (Spec 2299).
+ * workspace's tracked ones (Spec 2299). `afx attention ice` and `unice` park items for the owner and bring
+ * them back (Spec 2496).
  */
 
 import { readFileSync } from 'node:fs';
@@ -18,7 +19,9 @@ import {
   type DecisionQaEntry,
   type DecisionRequest,
   type DecisionRequests,
+  type DecisionItem,
   type DecisionThread,
+  type DecisionsDocument,
   type MachineDecisionsReport,
 } from '@cluesmith/codev-types';
 import type { DecisionsRefusal, DecisionsRouteResult } from '@cluesmith/codev-sdk/tower-client';
@@ -29,7 +32,8 @@ import { checkTower } from '../lib/tower-check.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { isSameWorkspace } from '../utils/workspace-address.js';
-import { closedEntries, loggedItem, renderEntries, renderFollowup } from './attention-history.js';
+import { parseDayOrInstant } from '../utils/instant.js';
+import { closedEntries, iceLines, loggedItem, renderEntries, renderFollowup, stamp } from './attention-history.js';
 import { detectSender, detectWorkspaceRoot } from './send.js';
 
 export interface AttentionAnswerOptions {
@@ -208,7 +212,7 @@ function waitingNote(entry: Extract<DecisionQaEntry, { kind: 'asked' }>): string
 export function renderThread(thread: DecisionThread): string[] {
   // An item closes when it leaves `## Open`; the owner ends a request with Done.
   const ended = isRequestId(thread.id) ? 'done' : 'closed';
-  return [`${thread.id} (${thread.open ? 'open' : ended})`, ...renderQa(thread.qa)];
+  return [`${thread.id} (${thread.open ? 'open' : ended})`, ...iceLines(thread.ice ?? []), ...renderQa(thread.qa)];
 }
 
 /** A thread's questions and answers, each after a blank line. */
@@ -380,4 +384,86 @@ export async function attentionTracked(): Promise<void> {
   const [read, workspaces] = await Promise.all([client.getMachineDecisions(), addressBook(client)]);
   if (!read.ok) throw new Error(read.unknownRoute ? olderTowerError('tracks no requests') : read.error);
   for (const line of renderTracked(read.report, workspaces)) console.log(line);
+}
+
+// --- Spec 2496: putting items on ice for the owner, and bringing them back ---
+
+/** Finishes "The running Tower is older than this CLI: it …". */
+const NO_ICE = 'cannot put items on ice';
+
+export interface AttentionIceOptions {
+  ids: string[];
+  /** `YYYY-MM-DD` (00:00 of that day here) or an ISO-8601 time with its zone. */
+  until?: string;
+  /** `--a-human-explicitly-approved-this`. */
+  approved?: boolean;
+}
+
+/** `--until` as the ISO instant Tower takes; refused when malformed or not in the future. */
+export function iceUntil(written: string, now = Date.now()): string {
+  const ms = parseDayOrInstant(written);
+  if (ms === null) {
+    throw new Error(`--until takes a day (2026-12-22) or a time with its zone (2026-12-22T08:00:00Z), not '${written}'.`);
+  }
+  if (ms <= now) throw new Error(`--until ${written} is not in the future, so nothing was put on ice.`);
+  return new Date(ms).toISOString();
+}
+
+/** The workspace's open items by id, as Tower reads them now; throws when Tower is older than ice. */
+async function itemsById(client: TowerClient, workspace: string): Promise<Map<string, DecisionItem>> {
+  const { document } = accepted(answered(await client.getDecisions(workspace), NO_ICE));
+  return iceItemsOf(document);
+}
+
+/** Each item by id; an item without `onIce` comes from a Tower older than ice. */
+function iceItemsOf(document: DecisionsDocument): Map<string, DecisionItem> {
+  if (document.items.some((item) => item.onIce === undefined)) throw new Error(olderTowerError(NO_ICE));
+  return new Map(document.items.map((item) => [item.id, item]));
+}
+
+/** "until 2026-12-22 08:00 UTC", or "until the owner says". */
+const untilWords = (until: string | null): string => (until === null ? 'until the owner says' : `until ${stamp(until)}`);
+
+/**
+ * `afx attention ice` (Spec 2496): someone acting on the owner's word puts items on ice. Refused, before
+ * anything is read, without the flag. All or none: Tower refuses the batch for any one item. An item
+ * already on ice is left as it is, and said so.
+ */
+export async function attentionIce({ ids, until, approved }: AttentionIceOptions): Promise<void> {
+  if (approved !== true) {
+    throw new Error("Putting an item on ice is the owner's decision. Run it on their word only, with --a-human-explicitly-approved-this.");
+  }
+  const untilIso = until === undefined ? undefined : iceUntil(until);
+  const workspace = thisWorkspace();
+  const client = await runningTower();
+  const before = await itemsById(client, workspace);
+  const { document } = accepted(answered(
+    await client.iceDecisionItems(workspace, { ids, ...(untilIso !== undefined && { until: untilIso }) }),
+    NO_ICE,
+  ));
+  const after = iceItemsOf(document);
+  for (const id of ids) {
+    const onIce = after.get(id)?.onIce;
+    if (!onIce) throw new Error(`Tower answered, but ${id} is not on ice in what it read back.`);
+    const already = before.get(id)?.onIce;
+    if (already) {
+      logger.warn(`${id} was already on ice, ${untilWords(already.until)}; left as it is. To change its date, bring it back (afx attention unice ${shellWord(id)}) and put it on ice again.`);
+    } else {
+      logger.success(`Put ${id} on ice, ${untilWords(onIce.until)}: it no longer counts as waiting, and its architect is told.`);
+    }
+  }
+}
+
+/** `afx attention unice` (Spec 2496): bring items back from ice; one not on ice is said so and left as it is. */
+export async function attentionUnice({ ids }: { ids: string[] }): Promise<void> {
+  const workspace = thisWorkspace();
+  const client = await runningTower();
+  const before = await itemsById(client, workspace);
+  const { document } = accepted(answered(await client.uniceDecisionItems(workspace, { ids }), NO_ICE));
+  const after = iceItemsOf(document);
+  for (const id of ids) {
+    if (after.get(id)?.onIce) throw new Error(`Tower answered, but ${id} is still on ice in what it read back.`);
+    if (before.get(id)?.onIce) logger.success(`Brought ${id} back from ice: it waits on the owner again, and its architect is told.`);
+    else logger.info(`${id} was not on ice; nothing changed.`);
+  }
 }
