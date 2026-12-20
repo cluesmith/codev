@@ -2173,7 +2173,7 @@ Key fields:
 - `iteration` — Current build-verify iteration (1-based)
 - `build_complete` — Has the build finished this iteration?
 - `history` — Audit trail of all iterations with review results
-- `phase_since` — When the current (`phase`, `current_plan_phase`) pair began (Spec 2492). Kept in `writeState`, the one state writer: set to the write's time when the pair differs from the file being replaced (or there is none), kept otherwise. Absent in a record written before it until porch's next write; `repair.ts` writes `status.yaml` directly and leaves it as it was
+- `phase_since` — When the current (`phase`, `current_plan_phase`) pair began (Spec 2492). Kept in `writeState`, the one state writer: set to the write's time when the pair differs from the file being replaced (or there is none), kept otherwise. Absent in a record written before it until porch next changes the phase or plan phase (a write that keeps the pair keeps the absence); `repair.ts` writes `status.yaml` directly and leaves it as it was
 
 Review artifacts live alongside as `<id>-<phase>-iter<N>-<model>.txt`.
 
