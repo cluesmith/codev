@@ -941,12 +941,11 @@ function readIceIds({ ids }: Record<string, unknown>, lost: string): { ok: true;
   return { ok: true, ids: ids as string[] };
 }
 
-/** An ice body's `until`: absent for "until the owner says", else an ISO-8601 instant after `now`. */
-function readIceUntil({ until }: Record<string, unknown>, now: number, lost: string): { ok: true; until: number | null } | Refusal {
+/** An ice body's `until`: absent for "until the owner says", else an ISO-8601 instant with its zone, on a day the calendar has. */
+function readIceUntil({ until }: Record<string, unknown>, lost: string): { ok: true; until: number | null } | Refusal {
   if (until === undefined) return { ok: true, until: null };
-  const at = typeof until === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(until) ? Date.parse(until) : Number.NaN;
-  if (!Number.isFinite(at)) return refusal('invalid-request', `"until" must be an ISO-8601 instant when present, so ${lost}.`);
-  if (at <= now) return refusal('invalid-request', `"until" must be in the future, so ${lost}.`);
+  const at = typeof until === 'string' ? parseInstant(until) : null;
+  if (at === null) return refusal('invalid-request', `"until" must be an ISO-8601 instant with its zone when present, so ${lost}.`);
   return { ok: true, until: at };
 }
 
@@ -968,15 +967,18 @@ export async function handleDecisionsIce(
   const lost = 'nothing was put on ice';
   const body = await readJsonObject(req);
   if (!body.ok) return refuse(body);
-  const now = Date.now();
   const read = readIceIds(body.body, lost);
   if (!read.ok) return refuse(read);
-  const until = readIceUntil(body.body, now, lost);
+  const until = readIceUntil(body.body, lost);
   if (!until.ok) return refuse(until);
   const { ids } = read;
 
   const doc = await readDocument(workspacePath, threads);
   if (!doc.ok) return refuse(doc);
+  // Taken after the read, which can wait on the disk, and before the synchronous transaction that uses it:
+  // a date that came during the read is refused, and a record whose date came then is claimed as due.
+  const now = Date.now();
+  if (until.until !== null && until.until <= now) return refuse(refusal('invalid-request', `"until" must be in the future, so ${lost}.`));
   for (const id of ids) {
     const found = openItem(doc.document, id, lost);
     if (!found.ok) return refuse(found, id);

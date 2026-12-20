@@ -221,6 +221,10 @@ describe('Spec 2496 — POST …/ice', () => {
     [{ ids: ['followup.0a1b2c3d'] }, 'invalid-request'],
     [{ ids: ['main-1'], until: 'tomorrow' }, 'invalid-request'],
     [{ ids: ['main-1'], until: '2020-01-01T00:00:00Z' }, 'invalid-request'],
+    [{ ids: ['main-1'], until: '2099-01-01T08:00:00' }, 'invalid-request'],
+    [{ ids: ['main-1'], until: '2099-02-31T08:00:00Z' }, 'invalid-request'],
+    [{ ids: ['main-1'], until: '2099-01-01T08:00:00Zjunk' }, 'invalid-request'],
+    [{ ids: ['main-1'], until: 4_102_444_800_000 }, 'invalid-request'],
     [{ ids: ['main-9'] }, 'heading-missing'],
     [{ ids: ['main-4'] }, 'heading-duplicate'],
     [{ ids: ['main-3'] }, 'already-ruled'],
@@ -230,6 +234,27 @@ describe('Spec 2496 — POST …/ice', () => {
     expect(answer.body).toMatchObject({ ok: false, code });
     expect(answer.status).toBe(DECISIONS_REFUSAL_STATUS[code as keyof typeof DECISIONS_REFUSAL_STATUS]);
     expect(onIce(await get(), 'ops-2')).toBeNull();
+    expect(saved()).toEqual([]);
+  });
+
+  it('refuses a date that comes while the file is being read, and records nothing', async () => {
+    await get();
+    const start = Date.now();
+    let clock = start;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const base = ports();
+      const slow: ThreadPorts = {
+        ...base,
+        log: { ...base.log!, seen: (version, text) => { clock = start + 2_000; base.log!.seen(version, text); } },
+      };
+      const r = makeRes();
+      await handleDecisionsIce(makeReq({ ids: ['main-1'], until: new Date(start + 1_000).toISOString() }), r.res, workspace, log, slow, async () => []);
+      expect(r.json()).toMatchObject({ ok: false, code: 'invalid-request', message: expect.stringContaining('in the future') });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(onIce(await get(), 'main-1')).toBeNull();
     expect(saved()).toEqual([]);
   });
 
