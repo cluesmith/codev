@@ -138,10 +138,12 @@ import type {
   DecisionRequests,
   DecisionsAskRequest,
   DecisionsDocument,
+  DecisionsIceBody,
   DecisionsRefusalCode,
   DecisionsRequestBody,
   DecisionsRequestTrackBody,
   DecisionsRuleRequest,
+  DecisionsUniceBody,
 } from '@cluesmith/codev-types';
 
 export async function fetchAnalytics(range: string, refresh?: boolean): Promise<AnalyticsResponse> {
@@ -361,6 +363,22 @@ export async function postDecisionRequestTrack(
   endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
 ): Promise<DecisionRequestResult> {
   return requestRequests(endpoint, 'api/decisions/requests/track', request);
+}
+
+/** Spec 2496: put open items on ice, all or none; success carries the document, the items marked `onIce`. */
+export async function postDecisionsIce(
+  body: DecisionsIceBody,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionRulingResult> {
+  return postDecisions(endpoint, 'api/decisions/ice', body);
+}
+
+/** Spec 2496: bring items back from ice; success carries the document. */
+export async function postDecisionsUnice(
+  body: DecisionsUniceBody,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionRulingResult> {
+  return postDecisions(endpoint, 'api/decisions/unice', body);
 }
 
 /**

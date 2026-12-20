@@ -40,6 +40,10 @@
  * - **Tracking** (Spec 2299): the requests the owner set aside, of every running workspace, in a
  *   collapsed group at the end. Their rows are open in it, so opening the group shows each request; one
  *   can be folded. The menu narrows it, and no count takes it in.
+ * - **On ice** (Spec 2496): the items the owner put on ice, of every running workspace, in a collapsed
+ *   group directly above Tracking, each row saying since and until when, with Bring back, and opening to
+ *   the item's card. The menu narrows it, and no count takes it in. **Put on ice…** in the header puts
+ *   several of one workspace's open items on ice at once: the menu's workspace, or one chosen in its dialog.
  * - **Where a workspace is** (Issue #2344): one base per workspace (`workspaceBase`, by default under
  *   `baseUrl`) carries its routes (its host, a stuck session's) and every link to it, and the IDE's
  *   availability can be given per workspace (`ideFor`), for a host that embeds these views. The panel
@@ -65,6 +69,9 @@ import {
   attentionCounts,
   attentionCountsShort,
   decisionCardDomId,
+  iceManyChoices,
+  iceWhen,
+  offersIce,
   doneLine,
   focusIsFree,
   isResponding,
@@ -97,6 +104,8 @@ import { finePointer, sessionOf, sessionWords, StuckSession } from './StuckSessi
 import type { OpenedSession } from './StuckSession.js';
 import { dashboardBase, decisionDashboardTarget, decisionIdeTarget, stuckDashboardTarget } from './targets.js';
 import { formatReadTime, ideAvailability, NEW_TAB, OpenIcons } from './MachineParts.js';
+import { IceManyDialog } from './IceManyDialog.js';
+import type { IceWorkspace } from './IceManyDialog.js';
 
 export interface DecisionsPanelProps {
   snapshot: ReadSnapshot<MachineDecisionsReport>;
@@ -184,8 +193,9 @@ function patchedReport(report: MachineDecisionsReport, patch: Omit<ReportPatch, 
 const NO_PATCH: Omit<ReportPatch, 'report'> = { docs: new Map(), requests: new Map() };
 
 /** The list, each row with whether its card carries the item's anchor. */
-type PanelList = Omit<MachineDecisionsList, 'rows' | 'groups'> & {
+type PanelList = Omit<MachineDecisionsList, 'rows' | 'groups' | 'iced'> & {
   rows: PanelRow[];
+  iced: PanelRow[];
   groups: Array<Omit<MachineDecisionsList['groups'][number], 'items'> & { items: PanelRow[] }>;
 };
 
@@ -193,7 +203,7 @@ function panelList(list: MachineDecisionsList): PanelList {
   // The anchor of an id is its first row listed in its workspace (a ruled first occurrence is not listed).
   const anchorKey = (row: MachineDecisionRow) => JSON.stringify([row.workspacePath, row.item.id]);
   const firstListed = new Map<string, number>();
-  for (const row of list.rows) {
+  for (const row of [...list.rows, ...list.iced]) {
     const first = firstListed.get(anchorKey(row));
     if (first === undefined || row.position < first) firstListed.set(anchorKey(row), row.position);
   }
@@ -205,6 +215,7 @@ function panelList(list: MachineDecisionsList): PanelList {
     followups: list.followups,
     stuck: list.stuck,
     rows: list.rows.map(panelRow),
+    iced: list.iced.map(panelRow),
     groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
   };
 }
@@ -246,13 +257,15 @@ function isEscape(event: KeyboardEvent): boolean {
   return event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229;
 }
 
-function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, trackedRows, followupRows, expanded, slots, heldSlot, onTrackedFocus, onDocument, onRequests, onHolds, onUnsent, onRulingDone, onEscape }: {
+function WorkspaceRulingScope({ path, name, workspace, host, rows, icedRows, requestRows, trackedRows, followupRows, expanded, slots, heldSlot, onTrackedFocus, onDocument, onRequests, onHolds, onUnsent, onRulingDone, onEscape }: {
   path: string;
   name: string;
   /** Its entry in the latest read; null after it left the read (it stopped). */
   workspace: MachineDecisionsWorkspace | null;
   host: DecisionsViewHost;
   rows: readonly PanelRow[];
+  /** Spec 2496: its items on ice' rows, each showing its card while open. */
+  icedRows: readonly PanelRow[];
   /** Spec 2269: its open requests' rows. */
   requestRows: readonly MachineRequestRow[];
   /** Spec 2299: its tracked requests' rows; each shows its card wherever its row gives it a place, which a folded one does not. */
@@ -302,7 +315,7 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
         />,
         heldSlot,
       )}
-      {rows.map((row) => {
+      {[...rows, ...icedRows].map((row) => {
         const slot = expanded.has(row.key) ? slots.get(row.key) : undefined;
         if (!slot) return null;
         // Issue #2431: Esc anywhere in the card closes its row; the draft stays in this store.
@@ -408,6 +421,60 @@ function DecisionRowView({ row, expanded, unsent, onToggle, bodyRef, base, ide, 
           onOpenIde={onOpenIde}
         />
       </div>
+      {expanded && <div id={bodyId} className="codev-machine-decision__body" ref={bodyRef} />}
+    </li>
+  );
+}
+
+/**
+ * Spec 2496: an item on ice: its workspace and id, its question, since and until when, and Bring back. It opens in
+ * place to the item's card, where it can be read, answered or asked about.
+ */
+function IcedRowView({ row, expanded, onToggle, bodyRef, bringingBack, refusal, onBringBack }: {
+  row: PanelRow;
+  expanded: boolean;
+  onToggle: () => void;
+  bodyRef: (element: HTMLElement | null) => void;
+  bringingBack: boolean;
+  refusal: string | undefined;
+  onBringBack: () => void;
+}) {
+  const bodyId = useId();
+  const ref = decisionRef(row);
+  const when = row.item.onIce ? iceWhen(row.item.onIce) : null;
+  return (
+    <li className="codev-machine-decision" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
+      <div className="codev-machine-decision__row">
+        <button
+          type="button"
+          className="codev-machine-chevron"
+          aria-expanded={expanded}
+          aria-controls={expanded ? bodyId : undefined}
+          aria-label={`${expanded ? 'Hide' : 'Show'} ${ref}`}
+          onClick={onToggle}
+        >
+          <ChevronRight aria-hidden="true" focusable="false" size={14} />
+        </button>
+        <div className="codev-machine-decision__main">
+          <span className="codev-machine-decision__ref">{ref}</span>
+          <span className="codev-machine-decision__question" onClick={onToggle}>{row.item.question}</span>
+          {when && (
+            <span className="codev-machine-decision__meta">
+              <span className="codev-machine-muted codev-machine-nowrap">{when.since}</span>
+              <span className="codev-machine-muted codev-machine-nowrap">{when.until}</span>
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="codev-machine-decision__bring-back"
+          aria-disabled={bringingBack ? 'true' : undefined}
+          onClick={() => { if (!bringingBack) onBringBack(); }}
+        >
+          {bringingBack ? 'Bringing back…' : 'Bring back'}
+        </button>
+      </div>
+      {refusal && <p className="codev-machine-note" role="alert">{refusal}</p>}
       {expanded && <div id={bodyId} className="codev-machine-decision__body" ref={bodyRef} />}
     </li>
   );
@@ -698,7 +765,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     // Spec 2299: a tracked request's row is open unless it was folded.
     setFolded((prev) => (prev.has(reveal.key) ? new Set([...prev].filter((key) => key !== reveal.key)) : prev));
     // The menu gives way to a row it hid.
-    const target = [...(view?.rows ?? []), ...(view?.requests ?? []), ...(view?.tracked ?? []), ...(view?.stuck ?? [])].find((row) => row.key === reveal.key);
+    const target = [...(view?.rows ?? []), ...(view?.iced ?? []), ...(view?.requests ?? []), ...(view?.tracked ?? []), ...(view?.stuck ?? [])].find((row) => row.key === reveal.key);
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
   useEffect(() => {
@@ -926,6 +993,53 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     return result;
   }, [hostFor, onRequestsFor]);
 
+  // Spec 2496: Bring back from a row of the On ice group, and Put on ice… for several at once, through the
+  // workspace's host; the document either returns stands in for that workspace until the next read.
+  const [bringingBack, setBringingBack] = useState<ReadonlySet<string>>(() => new Set());
+  const [iceRefusals, setIceRefusals] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const bringBack = async (row: PanelRow) => {
+    const host = hostFor(row.workspacePath);
+    setBringingBack((prev) => new Set(prev).add(row.key));
+    setIceRefusals((prev) => {
+      const next = new Map(prev);
+      next.delete(row.key);
+      return next;
+    });
+    let refusal: string | null;
+    try {
+      if (!host.uniceItems) throw new Error('this page brings nothing back');
+      const result = await host.uniceItems({ ids: [row.item.id] });
+      if (result.kind === 'document') onDocumentFor(row.workspacePath)(result.document);
+      refusal = result.kind === 'document' ? null : result.message;
+    } catch (err) {
+      refusal = `It could not be brought back: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    setBringingBack((prev) => new Set([...prev].filter((key) => key !== row.key)));
+    if (refusal !== null) setIceRefusals((prev) => new Map(prev).set(row.key, refusal));
+  };
+  const [icingMany, setIcingMany] = useState(false);
+  // The workspaces Put on ice… can take from: the menu's, or every one with open items from a Tower that keeps ice.
+  const iceWorkspaces: IceWorkspace[] = (effective?.workspaces ?? [])
+    .filter((ws) => (chosen === null || ws.path === chosen) && ws.open !== null && offersIce(ws.open.items) && iceManyChoices(ws.open.items).length > 0)
+    .map((ws) => ({ path: ws.path, name: ws.name, items: ws.open?.items ?? [] }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+  const putOnIce = async (path: string, ids: string[], until: string | undefined): Promise<string | null> => {
+    const host = hostFor(path);
+    try {
+      if (!host.iceItems) throw new Error('this page puts nothing on ice');
+      const result = await host.iceItems({ ids, ...(until !== undefined && { until }) });
+      if (result.kind === 'document') {
+        onDocumentFor(path)(result.document);
+        return null;
+      }
+      // All or none: nothing went, and the list is read again to show what is now so.
+      onRuledRef.current();
+      return result.message;
+    } catch (err) {
+      return `Nothing was put on ice: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  };
+
   // Issue #2295: what waits, and what is being answered, in the whole list.
   const counts = view === null ? null : listCounts(view);
   const countsText = counts && attentionCounts(counts);
@@ -1020,7 +1134,13 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
         <h2 id={headingId} className="codev-machine-heading">Attention</h2>
         {countsText && <span className="codev-machine-decisions__count">· {countsText}</span>}
         <span className="codev-machine-muted codev-machine-decisions__about">by kind, oldest first</span>
+        {iceWorkspaces.length > 0 && (
+          <button type="button" className="codev-machine-decisions__ice-many" onClick={() => setIcingMany(true)}>Put on ice…</button>
+        )}
       </header>
+      {icingMany && iceWorkspaces.length > 0 && (
+        <IceManyDialog workspaces={iceWorkspaces} onPut={putOnIce} onClose={() => setIcingMany(false)} />
+      )}
       {/* Issue #2431: there before any ruling, so the line is said when it comes; each line a new node, so the same words are said again. */}
       <p className="codev-machine-decisions__done" role="status">{doneSaid && <span key={doneSaid.count}>{doneSaid.text}</span>}</p>
       <div aria-live="polite">
@@ -1085,6 +1205,27 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
         </div>
       ))}
       {shown && requestGroup('responding', 'Responding', shown.requests.filter(isResponding))}
+      {shown && shown.iced.length > 0 && (
+        <details className="codev-machine-decisions__tracking codev-machine-decisions__on-ice">
+          <summary className="codev-machine-decisions__group-heading">
+            On ice <span className="codev-machine-decisions__group-count">{shown.iced.length}</span>
+          </summary>
+          <ul className="codev-machine-decisions__list">
+            {shown.iced.map((row) => (
+              <IcedRowView
+                key={row.key}
+                row={row}
+                expanded={open.has(row.key)}
+                onToggle={() => toggle(row.key)}
+                bodyRef={refFor(row.key)}
+                bringingBack={bringingBack.has(row.key)}
+                refusal={iceRefusals.get(row.key)}
+                onBringBack={() => { void bringBack(row); }}
+              />
+            ))}
+          </ul>
+        </details>
+      )}
       {shown && shown.tracked.length + shown.followups.length > 0 && (
         <details className="codev-machine-decisions__tracking">
           <summary className="codev-machine-decisions__group-heading">
@@ -1114,6 +1255,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
           workspace={workspaces.get(path) ?? null}
           host={hostFor(path)}
           rows={view?.rows.filter((row) => row.workspacePath === path) ?? []}
+          icedRows={view?.iced.filter((row) => row.workspacePath === path) ?? []}
           requestRows={view?.requests.filter((row) => row.workspacePath === path) ?? []}
           trackedRows={view?.tracked.filter((row) => row.workspacePath === path) ?? []}
           followupRows={view?.followups.filter((row) => row.workspacePath === path) ?? []}

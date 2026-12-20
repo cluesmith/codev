@@ -17,6 +17,8 @@ import {
   postDecisionRequestDone,
   postDecisionRequestTrack,
   postDecisionRuling,
+  postDecisionsIce,
+  postDecisionsUnice,
 } from './api.js';
 import type { DecisionsEndpoint } from './api.js';
 import { getApiBase } from './constants.js';
@@ -69,6 +71,9 @@ export function createDecisionsHost(baseUrl: string, authHeaders: () => Record<s
     sendRequest: body => postDecisionRequest(body, endpoint),
     endRequest: id => postDecisionRequestDone(id, endpoint),
     trackRequest: body => postDecisionRequestTrack(body, endpoint),
+    // Spec 2496: Put on ice and Bring back.
+    iceItems: body => postDecisionsIce(body, endpoint),
+    uniceItems: body => postDecisionsUnice(body, endpoint),
     // Spec 2338: History, in place of the Closed list. The Tower page's Machine list draws no History of its own.
     history: q => fetchDecisionsHistory(q, endpoint),
     historyTopic: key => fetchDecisionsHistoryTopic(key, endpoint),

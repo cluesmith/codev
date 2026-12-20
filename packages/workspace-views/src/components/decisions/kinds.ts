@@ -67,9 +67,18 @@ export function groupByKind<T>(items: readonly T[], itemOf: (entry: T) => Pick<D
     .filter((group) => group.items.length > 0);
 }
 
-/** Whether an item waits on the owner: nothing written yet under its word line, whatever its kind (Spec 2209: the one count). */
-export function isWaiting(item: Pick<DecisionItem, 'currentRuling'>): boolean {
-  return item.currentRuling === '';
+/** Spec 2496: whether the owner has put an item on ice. Absent (an older Tower) reads as not. */
+export function isOnIce(item: Pick<DecisionItem, 'onIce'>): boolean {
+  return item.onIce !== undefined && item.onIce !== null;
+}
+
+/**
+ * Whether an item waits on the owner: nothing written yet under its word line, whatever its kind (Spec 2209:
+ * the one count), and (Spec 2496) not on ice. For counts and grouping only: a card on ice can still be asked
+ * about and answered, and tests `currentRuling` itself.
+ */
+export function isWaiting(item: Pick<DecisionItem, 'currentRuling' | 'onIce'>): boolean {
+  return item.currentRuling === '' && !isOnIce(item);
 }
 
 /**

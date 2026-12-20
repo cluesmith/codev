@@ -124,6 +124,26 @@ its opposite `isResponding` and `respondingLabel("main")` ("main is responding")
 in the view's words.
 Give `RequestCard` the `aside` prop for a request from `requests.tracked`: it then offers no Track.
 
+**On ice.** The owner can set an open item aside without answering it (Spec 2496): parked, until a day or
+until they say. Each item from a Tower that keeps ice carries `onIce`: `{ since, until }` (ISO-8601 times,
+`until` null for "until the owner says") while it is on ice, else `null`; a Tower older than ice sends no
+`onIce`. An item on ice waits on nobody: `isDecisionWaiting` (and so every count the view says) leaves it
+out, and `isDecisionOnIce` says whether one is. Two host members, both optional, act on it:
+
+- `iceItems(body)` puts items on ice (`{ ids, until? }`, `until` an instant in the future), all or none.
+- `uniceItems(body)` brings them back (`{ ids }`).
+
+Each answers a `DecisionRulingResult` with the document, as `rule` does. With both, and from a Tower whose
+items carry `onIce`, a card that waits on the owner shows Put on ice and until… (a day field in place), a
+card on ice shows since and until when and Bring back, the view shows Put on ice… above its item groups
+(all open items, or one architect's, until I say or a day), and its items on ice leave their kind groups for
+a collapsed On ice group directly above Tracking, each row opening to its card, from which it can still be
+answered or asked about. Without them no control shows, and the items on ice are still listed under On ice,
+uncounted, with no Bring back; an older Tower's items are never on ice. A page with its own list takes `OnIceGroup`,
+`IceManyForm` (the batch's choices without a frame), `iceManyChoices`, `iceManyRequest`, `iceWhen`,
+`untilOfDay` and `offersIce` from the package, and a store's handlers carry `ice` while the host has both
+members.
+
 **History.** Two host members, both optional, show what has ended in the workspace (Spec 2338):
 
 - `history(q)` reads the workspace's History: the latest topics when `q` is empty, else those holding
@@ -212,6 +232,8 @@ declared in `@cluesmith/codev-types` and exported as types from `host.js`.
 | `POST api/decisions/requests` with a `DecisionsRequestBody` | `{ ok: true, id, requests }`: a new request to the workspace's `main` without `id`, the owner's reply on request `id` with one. The view makes the `requestId` and sends the same one again after a failure, so pass the body on as it is |
 | `POST api/decisions/requests/done` with a `DecisionsRequestDoneBody` (`{ id }`) | `{ ok: true, id, requests }`: the request ended, and gone from `requests` |
 | `POST api/decisions/requests/track` with a `DecisionsRequestTrackBody` (`{ id, answers? }`) | `{ ok: true, id, requests }`: the request tracked, in `requests.tracked` unless an answer came after the `answers` the view was showing, when it stays in `requests.open`. `answers` may be left out, and then covers every answer recorded |
+| `POST api/decisions/ice` with a `DecisionsIceBody` (`{ ids, until? }`) | `DecisionsReadResponse`: the document, the items marked `onIce`. All or none: an id that is not one open item waiting on the owner refuses the whole body (`heading-missing`, `already-ruled`, `invalid-request`, or `item-unsettled` for one written moments ago). An item already on ice is left as it is |
+| `POST api/decisions/unice` with a `DecisionsUniceBody` (`{ ids }`) | the same, the items brought back; one not on ice is left as it is |
 | `GET api/decisions/history`, or `…?q=<text>` | `DecisionsHistoryResponse`: `{ ok: true, topics, more }`, the latest topics that have ended in the workspace, or those matching the text, at most fifty. It writes nothing. A `q` over 200 characters, a parameter given twice or one it does not know is refused `invalid-request` |
 | `GET api/decisions/history?topic=<key>` | `DecisionsHistoryTopicResponse`: `{ ok: true, topic }`, one topic's card, by the `key` a list gave it; `not-found` for a key that is not this workspace's, or not ended |
 

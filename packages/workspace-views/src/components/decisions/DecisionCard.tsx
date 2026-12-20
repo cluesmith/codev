@@ -9,6 +9,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { AskForm, NoSecrets } from './AskForm.js';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
+import { IceControls } from './IceControls.js';
 import { KNOWN_KINDS, kindName, kindOf, recommends, wordLabel } from './kinds.js';
 import { draftText, freshDraft } from './rulingState.js';
 import type { Draft, NotKnown, RulingHandlers, RulingState } from './rulingState.js';
@@ -138,6 +139,8 @@ interface RulingFormProps {
   onAsk?: (item: DecisionItem) => void;
   /** Issue #2439: the question from the box is in flight. */
   asking: boolean;
+  /** Spec 2496: its Put on ice or Bring back is in flight. */
+  icing: boolean;
   /** Under the buttons: why nobody can be asked about the item, where that is said. */
   askNone?: ReactNode;
 }
@@ -163,7 +166,7 @@ function sendLabel(item: DecisionItem, shown: Draft, submitting: boolean): strin
  * word again takes it back. A press on the send button while it has nothing to send puts the focus in the
  * box, as an empty Ask does.
  */
-function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onReadAgain, onAsk, asking, askNone }: RulingFormProps) {
+function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onReadAgain, onAsk, asking, icing, askNone }: RulingFormProps) {
   const optionsName = useId();
   const legendId = useId();
   const commentId = useId();
@@ -172,7 +175,7 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
   const shown = draft ?? freshDraft(item);
   const word = shown.word;
   const comment = shown.comment;
-  const readOnly = submitting || asking || notKnown !== undefined;
+  const readOnly = submitting || asking || icing || notKnown !== undefined;
   const canSend = !readOnly && draftText(shown) !== '';
   const canAsk = !readOnly && comment.trim() !== '';
   const kind = kindOf(item);
@@ -379,6 +382,10 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
   const askUnder = handlers.question !== undefined && item.currentRuling === '' && item.writable;
   const oneBox = askUnder && asks;
   const asking = ruling.asking.has(item.id);
+  // Spec 2496: from a Tower that keeps ice (`onIce` present) and a host that can ask it; an item with no id cannot be named.
+  const ice = handlers.ice && item.onIce !== undefined && item.id !== ''
+    ? <IceControls item={item} ruling={ruling} ice={handlers.ice} />
+    : null;
   const askForm = handlers.question && (
     <AskForm item={item} draft={ruling.questions.get(item.id)} asking={asking} handlers={handlers.question} />
   );
@@ -433,11 +440,14 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
             onReadAgain={handlers.onReadAgain}
             onAsk={oneBox ? handlers.question?.onAskNote : undefined}
             asking={oneBox && asking}
+            icing={ruling.icing.has(item.id)}
             askNone={askUnder && item.questionTo === null && <div className="decisions-ask-under">{askForm}</div>}
           />
         ) : (
           item.options.length > 0 && <OptionList options={item.options} kind={kind} />
         )}
+        {/* Spec 2496: under the card's own actions; a row of its own, so the send button and Ask stay side by side (Issue #2365). */}
+        {ice}
         {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
         {heldDraft && (
           <div className="decisions-notice decisions-held-pointer" role="note">

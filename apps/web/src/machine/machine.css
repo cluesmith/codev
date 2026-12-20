@@ -575,6 +575,43 @@
   font-size: 12px;
 }
 
+/* Spec 2496: Put on ice… in the header and a row's Bring back: text buttons in the link colour, a finger's size. */
+.codev-machine .codev-machine-decisions__ice-many,
+.codev-machine .codev-machine-decision__bring-back {
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  color: var(--machine-link);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.codev-machine .codev-machine-decisions__ice-many:hover,
+.codev-machine .codev-machine-decision__bring-back:hover:not([aria-disabled='true']) {
+  text-decoration: underline;
+}
+
+.codev-machine .codev-machine-decision__bring-back[aria-disabled='true'] {
+  cursor: default;
+  color: var(--machine-fg-secondary);
+}
+
+/* The dialog's workspace choice, above the batch's choices (the dialog is outside .codev-machine). */
+.codev-ice-many-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+
+.codev-ice-many-workspace select {
+  min-height: 44px;
+  font: inherit;
+}
+
 .codev-machine .codev-machine-decisions__held:empty {
   display: none;
 }

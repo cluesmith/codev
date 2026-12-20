@@ -52,7 +52,7 @@ describe('membership', () => {
       decisionsWorkspace('codev', []),
       decisionsWorkspace('bare', [], { hasFile: false, open: null }),
     ]), NOW);
-    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], followups: [], stuck: [] });
+    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], iced: [], followups: [], stuck: [] });
   });
 });
 
@@ -633,5 +633,38 @@ describe('requests (Spec 2269)', () => {
     it('are absent from a Tower that sends no requests', () => {
       expect(requestTargets(decisionsReport([decisionsWorkspace('codev', [])]))).toBeNull();
     });
+  });
+});
+
+describe('Spec 2496: items on ice', () => {
+  const SINCE = new Date(2026, 11, 2).toISOString();
+  const onIce = { since: SINCE, until: null };
+
+  it('lists them apart from the rows, oldest first across workspaces, in no group and in no count', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [stamped('main-2', HOUR, { onIce: null }), stamped('main-3', 2 * HOUR, { onIce })]),
+      decisionsWorkspace('shop-api', [stamped('main-14', 3 * HOUR, { onIce })]),
+    ]), NOW);
+    expect(list.rows.map((r) => r.item.id)).toEqual(['main-2']);
+    expect(list.groups.flatMap((group) => group.items.map((r) => r.item.id))).toEqual(['main-2']);
+    expect(list.iced.map((r) => `${r.workspaceName} › ${r.item.id}`)).toEqual(['shop-api › main-14', 'codev › main-3']);
+    expect(listCounts(list)).toEqual({ waiting: 1, stuck: 0, responding: 0 });
+  });
+
+  it('keeps a workspace with only items on ice in the menu, counted 0, and narrows them with it', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [stamped('main-2', HOUR, { onIce: null })]),
+      decisionsWorkspace('shop-api', [stamped('main-14', 3 * HOUR, { onIce })]),
+    ]), NOW);
+    expect(decisionsMenu(list).map((ws) => [ws.name, ws.waiting])).toEqual([['codev', 1], ['shop-api', 0]]);
+    expect(narrowDecisionsList(list, '/Users/dev/codev').iced).toEqual([]);
+    expect(narrowDecisionsList(list, '/Users/dev/shop-api').iced.map((r) => r.item.id)).toEqual(['main-14']);
+  });
+
+  it("leaves them out of the tree's chips", () => {
+    const counts = openDecisionCounts(decisionsReport([
+      decisionsWorkspace('codev', [stamped('main-2', HOUR, { onIce: null }), stamped('main-3', HOUR, { onIce })]),
+    ]), null);
+    expect(counts.get('/Users/dev/codev')).toBe(1);
   });
 });

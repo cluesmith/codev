@@ -42,7 +42,21 @@ export {
   recommends as decisionKindRecommends,
   groupByKind as groupDecisionsByKind,
   isWaiting as isDecisionWaiting,
+  isOnIce as isDecisionOnIce,
 } from './components/decisions/kinds.js';
+// Spec 2496: putting items on ice, for the Tower page's On ice group and its Put on ice… dialog.
+export {
+  ICE_MANY_START,
+  iceDay,
+  iceManyChoices,
+  iceManyRequest,
+  iceWhen,
+  offersIce,
+  untilOfDay,
+} from './components/decisions/ice.js';
+export type { IceManyChoice, IceManyValue } from './components/decisions/ice.js';
+export { IceManyControl, IceManyForm, OnIceGroup } from './components/decisions/OnIce.js';
+export type { IceManyFormProps, OnIceEntry } from './components/decisions/OnIce.js';
 export type { KindGroup as DecisionKindGroup } from './components/decisions/kinds.js';
 export { architectOfItemId as architectOfDecisionId } from './components/decisions/itemId.js';
 // Issue #2268: a question with its architect, as the Machine list's closed row shows it too.
@@ -69,6 +83,7 @@ export type {
   HeldDraft,
   HeldReason,
   HeldSend,
+  IceHandlers,
   NotKnown,
   QuestionDraft,
   QuestionHandlers,

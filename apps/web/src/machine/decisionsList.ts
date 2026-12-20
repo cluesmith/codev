@@ -23,6 +23,8 @@
  *   and counted apart as responding (Issue #2295), never as waiting.
  * - **Tracked requests** (Spec 2299): those the owner set aside, in a list of their own and not among
  *   `requests`, in the same order. They count nowhere and open no row of their own accord.
+ * - **On ice** (Spec 2496): the items the owner put on ice, in a list of their own (`iced`) and not among
+ *   `rows`, oldest first as the rows are but not by kind. They count nowhere; the menu narrows them.
  * - **Stuck terminals** (Spec 2294): each workspace's, with a Decisions file or without, and the Machine
  *   Manager's, which belongs to no workspace. Oldest first, in a list of their own, counted apart too.
  */
@@ -47,6 +49,7 @@ import {
   decisionKindOf,
   decisionKindRecommends,
   groupDecisionsByKind,
+  isDecisionOnIce,
   isDecisionWaiting,
   isPendingQuestion,
   isResponding,
@@ -143,6 +146,8 @@ export interface MachineDecisionsList {
   requests: MachineRequestRow[];
   /** Spec 2299: every running workspace's tracked requests, oldest first. */
   tracked: MachineRequestRow[];
+  /** Spec 2496: every running workspace's items on ice, in the rows' order but not by kind. Counted nowhere. */
+  iced: MachineDecisionRow[];
   followups: MachineFollowupRow[];
   /** Spec 2294: every running workspace's stuck terminals and the Machine Manager's, oldest first. */
   stuck: MachineStuckRow[];
@@ -218,9 +223,9 @@ export function decisionPending(item: Pick<DecisionItem, 'qa'>): number | null {
 
 /**
  * Whether an item is open, waiting on the owner: nothing written yet under its `**Your word:**` line,
- * whatever its kind. The workspace tab's own test (Spec 2209: one count everywhere).
+ * whatever its kind, and (Spec 2496) not on ice. The workspace tab's own test (Spec 2209: one count everywhere).
  */
-export const isUnruled: (item: Pick<DecisionItem, 'currentRuling'>) => boolean = isDecisionWaiting;
+export const isUnruled: (item: Pick<DecisionItem, 'currentRuling' | 'onIce'>) => boolean = isDecisionWaiting;
 
 function stampInstant(item: DecisionItem): number | null {
   const iso = item.stamp?.instant ?? null;
@@ -237,14 +242,15 @@ function compareRows(a: MachineDecisionRow, b: MachineDecisionRow): number {
     || b.position - a.position;
 }
 
-function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecisionRow[] {
+/** A workspace's rows: its items waiting on the owner (`open`), or (Spec 2496) those on ice (`iced`). */
+function workspaceRows(ws: MachineDecisionsWorkspace, now: number, which: 'open' | 'iced' = 'open'): MachineDecisionRow[] {
   if (ws.open === null) return [];
   const seen = new Map<string, number>();
   const rows: MachineDecisionRow[] = [];
   ws.open.items.forEach((item, position) => {
     const n = seen.get(item.id) ?? 0;
     seen.set(item.id, n + 1);
-    if (!isUnruled(item)) return;
+    if (!(which === 'open' ? isUnruled(item) : isDecisionOnIce(item))) return;
     const instant = stampInstant(item);
     rows.push({
       key: `decision:${JSON.stringify([ws.path, item.id, n])}`,
@@ -376,6 +382,7 @@ export function buildDecisionsList(report: MachineDecisionsReport, now: number):
     notes: byName.flatMap(workspaceNotes),
     requests: requestRows('open'),
     tracked: requestRows('tracked'),
+    iced: byName.flatMap((ws) => workspaceRows(ws, now, 'iced')).sort(compareRows),
     followups: byName.flatMap((ws) => (ws.followups ?? []).map((followup) => ({
       key: `followup:${JSON.stringify([ws.path, followup.id])}`, workspacePath: ws.path, workspaceName: ws.name,
       title: followup.title, followup,
@@ -399,12 +406,12 @@ export interface DecisionsMenuWorkspace {
 
 /**
  * The workspaces the list's menu offers, by name: those with something listed, an item or a request
- * (Spec 2269), a tracked one included (Spec 2299), or a stuck terminal (Spec 2294), each counting what of
- * it waits on the owner, is stuck and is being answered; a tracked request is none of these. Empty when
+ * (Spec 2269), a tracked one included (Spec 2299), an item on ice (Spec 2496), or a stuck terminal (Spec 2294), each counting what of
+ * it waits on the owner, is stuck and is being answered; a tracked request or an item on ice is none of these. Empty when
  * fewer than two have, since a menu of one would hide nothing. The Machine Manager belongs to no
  * workspace, so its stuck terminal is in none.
  */
-export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'tracked' | 'followups' | 'stuck'>): DecisionsMenuWorkspace[] {
+export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'tracked' | 'iced' | 'followups' | 'stuck'>): DecisionsMenuWorkspace[] {
   const byPath = new Map<string, DecisionsMenuWorkspace>();
   const add = (row: { workspacePath: string; workspaceName: string }, counted: 'waiting' | 'stuck' | 'responding' | null) => {
     const entry = byPath.get(row.workspacePath) ?? { path: row.workspacePath, name: row.workspaceName, waiting: 0, stuck: 0, responding: 0 };
@@ -414,6 +421,7 @@ export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'request
   for (const row of list.rows) add(row, 'waiting');
   for (const row of list.requests) add(row, waitsOnOwner(row) ? 'waiting' : 'responding');
   for (const row of list.tracked) add(row, null);
+  for (const row of list.iced) add(row, null);
   for (const row of list.followups) add(row, null);
   for (const row of list.stuck) {
     if (row.workspacePath !== null && row.workspaceName !== null) add({ workspacePath: row.workspacePath, workspaceName: row.workspaceName }, 'stuck');
@@ -439,6 +447,7 @@ export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: s
     notes: list.notes,
     requests: list.requests.filter((row) => row.workspacePath === workspacePath),
     tracked: list.tracked.filter((row) => row.workspacePath === workspacePath),
+    iced: list.iced.filter((row) => row.workspacePath === workspacePath),
     followups: list.followups.filter((row) => row.workspacePath === workspacePath),
     stuck: list.stuck.filter((row) => row.workspacePath === workspacePath),
   };
