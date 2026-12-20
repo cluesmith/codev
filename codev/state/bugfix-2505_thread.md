@@ -33,3 +33,14 @@
 - Architect (b): reverted my own ide PATH fix (b32829fbc, same substance) and cherry-picked 459603ae5
   (Bugfix #2485: ide PATH tests + stream.test.ts large-window test) and b7c4bbb03 (Spec 2496: shellper
   spawn test), so the sibling PRs carry identical changes. stream.test.ts then passed 3/3 here.
+
+## PR #2506 CMAP (2026-12-20)
+- gemini APPROVE; claude COMMENT (no blockers). Real correction from claude: the copy is NOT seeded
+  from `capRingSeed`'s 1 MiB cut. Every adopt passes `mirrorSeed: <whole replay>`; that cut is the
+  ring's. The copy lacks an input box because the process's replay is itself only its most recent
+  8 MiB (`REPLAY_PAYLOAD_MAX`; the log's 8388603 bytes). The seam test now uses production's call shape.
+- Accepted trade, flagged in the PR: the no-profile alarm's recent-output check is now asked at the
+  later crossing, so an unknown app that went quiet raises no loud alarm (still in `afx inbox`, and the
+  owner notice is unchanged).
+- Comment-only answers for the 3 x escalation vs 150 s ordering (only with escalationSeconds < 50) and
+  for adoptedAt vs a lastDataAt from the process's clock.
