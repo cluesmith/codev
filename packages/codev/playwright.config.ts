@@ -81,6 +81,9 @@ export const FOLLOWUP_SUITE = '**/spec-2462-followups.test.ts';
  */
 export const HISTORY_SUITE = '**/spec-2338-history.test.ts';
 
+/** The owner putting items on ice (Spec 2496), with the requests suite's helpers, through `playwright.decisions.config.ts`. */
+export const ICE_SUITE = '**/spec-2496-ice.test.ts';
+
 /**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
  * #2146), the merged-gate suite (Spec 1229), the Try now suite (Issue #2193), the profile-labels
@@ -138,7 +141,7 @@ export const NOTIFICATIONS_SUITE = ['**/spec-2296-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE, ...NOTIFICATIONS_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE, ICE_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE, ...NOTIFICATIONS_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',

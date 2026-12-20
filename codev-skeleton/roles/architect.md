@@ -174,6 +174,10 @@ owner asks to use it, run `afx attention init` and follow `codev/resources/decis
   `afx attention requests`, `afx attention tracked` or `afx attention show`; ended ones are kept in
   `afx attention history`. Local and peer machine Attention list only active follow-up metadata,
   not its thread. See the decision protocol for the full behavior.
+- **An item the human put on ice.** `ON ICE <id>: parked by the owner, not answered` means the human set
+  the item aside without a word, until they bring it back or its date comes (`OFF ICE <id>`). It is not
+  ruled: do not act on it, and do not withdraw it; leave it under `## Open` as it is. Put an item on ice
+  yourself (`afx attention ice <id> --a-human-explicitly-approved-this`) only when the human asks for it.
 
 ## Closing the loop
 

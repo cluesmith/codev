@@ -1072,6 +1072,8 @@ afx attention history [--workspace <name>] [--since <date>] [--json]   # What wa
 afx attention requests          # The owner's requests to main: those main is responding to, those waiting on the owner, then those tracked
 afx attention track <id>        # Track a request for the owner, when they ask: set aside until it is answered again
 afx attention tracked           # Tracked requests and follow-ups, in every running workspace, with threads
+afx attention ice <id>... [--until <date>] --a-human-explicitly-approved-this  # Put open items on ice for the owner, on their word
+afx attention unice <id>...     # Bring items back from ice
 afx attention follow --title "<title>" --owes "<what, and to whom>" [--due <time>] [--file <first text>]
 afx attention answer <followup-id> --file <path>  # Add news from the opening architect, without a question number
 afx attention done <followup-id> # End the follow-up from its architect's terminal
@@ -1093,6 +1095,12 @@ given in chat is kept only by the item's line in `## Ruled`, so such an item is 
 The owner can track a request (Track, beside Done): it leaves their open list until an architect
 answers it again, and the Machine Manager gets one `TRACK <request-id>` line, and a `DONE` line when
 the owner ends it. A tracked request takes answers as before; each new one brings it back.
+The owner can also put an open item on ice (Put on ice, on the card): parked, not answered, out of
+every waiting count until they bring it back or its date comes. The item's architect gets one
+`ON ICE <id>: parked by the owner, not answered[, until <date>]` line and one `OFF ICE <id>` line when it
+returns. An item on ice is not ruled: neither act on it nor withdraw it; closing it takes it off ice,
+an edit does not. `afx attention ice` does the same from a terminal, only on the owner's word (refused
+without the flag); `show` and `history` say when an item was on ice.
 
 An architect's own promise goes in a **follow-up**, not an item. For the owner's word, open an
 item instead. `follow` is architect-only (not a builder, plain shell or Machine Manager) and

@@ -547,6 +547,17 @@ absolute path can be, and records its path and name in `attention_removed_worksp
 later at the same path has none of them. **A `workspace_path` in these tables may therefore be no path**
 (`isRemovedWorkspaceKey`): the canonicalization step leaves such a key alone, and a new reader must too.
 
+`attention_item_ice` (migration v39, Spec 2496; every read and write in `db/attention-ice.ts`) holds the
+owner's times on ice: one row per time, on one `attention_item` stay (`item`), with `since`, `until`
+(null: until the owner says) and `ended_at`/`ended_by` (`owner`, `date`, `answered`, `closed`); a partial
+unique index allows one open row per stay. Ice lives beside the stay, not in the decisions file, so an
+architect's edit keeps an item on ice and closing it ends it: `recordList` ends a leaving stay's open
+row (`closed`) and a newly ruled one's (`answered`) in the same transaction, and a stay the log later
+reopens is not on ice again. The routes (`POST /api/decisions/ice`, `/unice`) and the dated-return sweep
+(`servers/attention/ice-due.ts`) save the row and its `ON ICE`/`OFF ICE` line to the item's architect in
+one transaction. Reads carry `onIce: { since, until } | null` on each item, and every waiting count
+leaves items on ice out.
+
 `owner_settings` (migration v28, Spec 2136) holds settings that belong to the person who owns the
 machine rather than to a workspace: one row per key, no row meaning the default. Its one key today is
 `conversation-view` (`on`/`off`). Migration numbers are taken in merge order: Spec 2136 had numbered

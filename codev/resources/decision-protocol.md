@@ -293,7 +293,7 @@ from, none of them chosen until the owner presses one, and taken back by pressin
 recommended one keeps its tag); one box, "Your own answer, a note, or a question"; a send button that
 names what it sends (`Send “<word>”`, with the box's text as its note, or `Send my own answer` for the
 text alone); and **Ask its architect**, which sends what is in the box to its architect as a question
-(3c). The tab never sends a word the owner did not press.
+(3c); and **Put on ice**, which parks it unanswered (3i). The tab never sends a word the owner did not press.
 
 - **Items are the `###` headings under `## Open`.** An item runs to the next `#`, `##` or `###`
   heading, so inside an item use `####` or bold labels, never a higher heading. The file has
@@ -673,6 +673,35 @@ prints the thread even after Done, and `afx attention history` lists ended follo
 Attention read, local or with `--tower`, has a separate `followups` list per workspace for active
 ones: id, architect, title, owes, dueAt, openedAt and latestNewsAt only. It never reads a
 follow-up's posts, and does not change what either machine read carries about requests.
+
+### 3i. Items the owner puts on ice
+
+The owner can set an open item aside without answering it: **Put on ice**, on the card, until they
+say or until a date, or **Put on ice…** above the open list for every open item of one architect or
+one workspace. The item leaves every count of what waits on the owner (the tab's badge, the Tower
+page, `afx machine`, the machine and peer Attention reads, the Machine Manager's `WAITING` wake) for a
+short **On ice** list under the open list, where it can still be read and answered, and where
+**Bring back** returns it. A dated one comes back by itself when its date comes.
+
+The item's architect (the one its id names, else `main`) is told once each way, as the owner's words
+from the Attention tab, with nothing to answer:
+
+```text
+ON ICE web-4: parked by the owner, not answered, until 2026-12-22 08:00 UTC
+OFF ICE web-4: brought back by the owner
+```
+
+`ON ICE` carries no `, until …` when it is until the owner says. `OFF ICE` says `its date came` for a
+dated return and `answered by the owner` when the owner answers it from the On ice list (the ruling
+then reaches the hub as any other, step 3).
+
+- **An item on ice is not ruled.** Neither act on it nor withdraw it: it stays under `## Open` as it
+  is, and waits for the owner.
+- **Tower keeps the ice, not the file.** Editing the item does not take it off ice; closing it (moving
+  it to `## Ruled`) does, and sends nothing. An item filed again under the same id is not on ice.
+- **From a terminal, only on the owner's word**: `afx attention ice <id>... [--until <date>]
+  --a-human-explicitly-approved-this` (refused without the flag) and `afx attention unice <id>...`.
+  `afx attention show` and `history` say when an item was on ice and how it came back.
 
 ## 4. The file
 
