@@ -345,6 +345,7 @@ describe('#2234 a session process older than #2234: a composer the gate had read
     adopt(session, client);
     client.emit('data', Buffer.from(agyFrame()));
     expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('empty');
+    session.noteDeliveredFromComposer(); // a clean read alone no longer spends the adoption arm
     client.emit('data', Buffer.from(cutFrame()));
     expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
     expect(session.repaintNudgeSkipReason).toMatch(/the gate has read a composer/);

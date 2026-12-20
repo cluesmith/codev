@@ -369,7 +369,7 @@ interface FakeClient extends IShellperClient {
   resizeCalls: Array<{ cols: number; rows: number }>;
 }
 
-function fakeClient(): FakeClient {
+function fakeClient(reportsGaps = true): FakeClient {
   const emitter = new EventEmitter() as unknown as FakeClient;
   emitter.landing = [];
   emitter.resizeCalls = [];
@@ -379,7 +379,7 @@ function fakeClient(): FakeClient {
   Object.defineProperty(emitter, 'welcomeRows', { get: () => null });
   // A session process that reports dropped output (Issue #2234), as the real one above does; one
   // that does not re-arms on a lost composer, tested in bugfix-2234-cut-output.test.ts.
-  Object.defineProperty(emitter, 'reportsGaps', { get: () => true });
+  Object.defineProperty(emitter, 'reportsGaps', { get: () => reportsGaps });
   emitter.write = () => true;
   emitter.resize = (cols: number, rows: number) => {
     emitter.resizeCalls.push({ cols, rows });
@@ -388,10 +388,10 @@ function fakeClient(): FakeClient {
   return emitter;
 }
 
-function fakeSession(): PtySession {
+function fakeSession(clock?: () => number): PtySession {
   return new PtySession({
     id: 'term-plover', command: 'agy', args: [], cols: 80, rows: 24,
-    cwd: os.tmpdir(), env: {}, label: 'Architect', logDir: os.tmpdir(), diskLogEnabled: false,
+    cwd: os.tmpdir(), env: {}, label: 'Architect', logDir: os.tmpdir(), diskLogEnabled: false, clock,
   });
 }
 
@@ -422,7 +422,7 @@ describe('#2199 the repaint nudge arm', () => {
     expect(launched.repaintNudgeArmed).toBe(false);
   });
 
-  it('output keeps the arm; a composer the gate reads spends it; so does a typed draft', async () => {
+  it('output and tentative composer readings keep the arm on a seeded modern adoption', async () => {
     for (const draft of ['', 'half a sentence']) {
       const session = fakeSession();
       const client = fakeClient();
@@ -435,7 +435,8 @@ describe('#2199 the repaint nudge arm', () => {
       client.emit('data', Buffer.from(agyFrame() + draft));
       const verdict = await classifyAgentScreen(session, AGY_PROFILE);
       expect(verdict.detail).toBe(draft ? 'user-text' : 'empty');
-      expect(session.repaintNudgeArmed).toBe(false);
+      expect(session.repaintNudgeArmed).toBe(true);
+      session.noteDeliveredFromComposer();
       expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
       expect(client.resizeCalls).toEqual([]);
     }
@@ -518,9 +519,10 @@ describe('#2199 a hold that is not nudged is logged once per hold episode', () =
         'What the gate read (masked, shape only):',
     ]);
 
-    // The composer shows (the hold ends), then goes away again: a new hold, logged once more.
+    // The composer shows and a delivery succeeds, then it goes away: the next hold is logged.
     client.emit('data', Buffer.from(agyFrame()));
     expect((await classifyAgentScreen(session, AGY_PROFILE)).clean).toBe(true);
+    session.noteDeliveredFromComposer();
     client.emit('data', Buffer.from('\x1b[H\x1b[2J(a pager, no prompt)'));
     for (let pass = 0; pass < 2; pass++) {
       expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('no-composer-marker');
@@ -635,5 +637,84 @@ describe('#2199 a hold that is not nudged describes the screen it read, masked',
     const frame = '\x1b[H\x1b[2J' + Array.from({ length: 23 }, (_, i) => `> echoed turn ${i}`).join('\r\n');
     const { shape } = await describeHold(frame);
     expect(shape[1]).toMatch(/^marker text on 23 rows \(the lowest 3 of 23\): row 21 fails: .*, row 22 fails: .*, row 23 fails: /);
+  });
+});
+
+describe('#2507 viewer redraw on the first hold from a seeded adoption', () => {
+  const pos = (row: number, col: number) => `\x1b[${row};${col}H`;
+  const rule = '─'.repeat(80);
+  const timers = '  ● [00:00:00] 2h timer running';
+  // The missing rule lets the timer panel's rule become the lower bound. This models the
+  // torn-replay shape, not a new layout drawn by agy.
+  const frame = (rows: number, draft: string, torn: boolean) =>
+    '\x1b[2J' + pos(rows - 5, 1) + rule + pos(rows - 4, 1) + MARK + ' ' + draft
+    + pos(rows - 3, 1) + (torn ? '' : rule) + pos(rows - 2, 1) + timers
+    + pos(rows - 1, 1) + rule + pos(rows - 4, 3 + draft.length);
+
+  it.each([false, true])('leaves ordinary drafts and legacy processes alone (modern: %j)', async (modern) => {
+    const session = fakeSession();
+    const client = fakeClient(modern);
+    session.attachShellper(client, Buffer.from(frame(24, 'draft', false)), 4242, 'shellper-plover', { adopted: !modern });
+    expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('user-text');
+    expect(session.needsAdoptedRedraw).toBe(false);
+    expect(await requestRepaintForSession(session, () => {}, AGY_PROFILE, 'user-text')).toBe(false);
+    expect(client.resizeCalls).toEqual([]);
+    session.detachShellper();
+  });
+
+  it.each(['', 'parked draft across resize'])('re-reads after a quiet-window wiggle (draft: %j)', async (draft) => {
+    let now = 10_000;
+    const session = fakeSession(() => now);
+    const client = fakeClient();
+    const writes: string[] = [];
+    const restored = fs.readFileSync(new URL(
+      `./fixtures/gate/agy161-timers-refresh-${draft ? 'draft' : 'empty'}.ansi`, import.meta.url,
+    ));
+    client.resize = (cols, rows) => {
+      client.resizeCalls.push({ cols, rows });
+      queueMicrotask(() => client.emit('data', rows === 24 ? restored : Buffer.from(frame(rows, draft, false))));
+      return true;
+    };
+    session.attachShellper(client, Buffer.from(frame(24, draft, true)), 4242, 'shellper-plover', { adopted: true });
+    const check = () => classifyAgentScreen(session, AGY_PROFILE);
+    const request = () => requestRepaintForSession(session, () => {}, AGY_PROFILE, 'user-text');
+    expect((await check()).detail).toBe('user-text');
+    expect(session.repaintNudgeArmed).toBe(true);
+    expect(await request()).toBe(false); // not quiet since adoption
+    now += 1_000;
+    session.recordUserInput('x');
+    now += 999;
+    expect(await request()).toBe(false); // delay is measured from the newest observed input
+    expect(client.resizeCalls).toEqual([]);
+    now += 1;
+    const db = new Database(':memory:');
+    try {
+      db.exec(GLOBAL_SCHEMA);
+      enqueue(db);
+      const p = {
+        ...ports(session, writes, []),
+        now: () => now,
+        requestRepaint: (s, profile, detail) => requestRepaintForSession(s, () => {}, profile, detail),
+      } satisfies DeliveryPorts;
+      let outcome = await deliverAgentMail(p, db, WS, AGENT);
+      expect(client.resizeCalls).toEqual([{ cols: 80, rows: 23 }, { cols: 80, rows: 24 }]);
+      const verdict = await check();
+      if (draft) {
+        expect(verdict).toMatchObject({ clean: false, detail: 'user-text', inputBoxText: draft });
+        expect(outcome).toMatchObject({ delivered: [], detail: 'user-text' });
+        expect(writes).toEqual([]);
+      } else {
+        expect(verdict).toMatchObject({ clean: true, detail: 'empty' });
+        now += 250; // second stable composer sample
+        outcome = await deliverAgentMail(p, db, WS, AGENT);
+        expect(outcome.delivered).toHaveLength(1);
+        expect(writes).toHaveLength(1);
+      }
+      expect(await request()).toBe(false);
+      expect(client.resizeCalls).toHaveLength(2);
+    } finally {
+      db.close();
+      session.detachShellper();
+    }
   });
 });

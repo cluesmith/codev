@@ -178,3 +178,10 @@ rgb(154,160,166) on 1.5.x), declared per profile as `placeholderFg`. Either way 
 a text allowlist. A future TUI (or a shim) that renders a plain, un-de-emphasized
 placeholder trips toward *busy* (fail-safe: a message is held, never misdelivered);
 classifier-health telemetry (Phase 4/7) surfaces such a profile drift.
+
+- **agy161-timers-refresh-{empty,draft}.ansi** (#2507) — bottom seven rendered rows from the
+  builder's own agy 1.6.1 at 80×24, after an 80×24 → 80×23 → 80×24 resize with two active timers.
+  Re-encoded from the rendered cells (foreground, emphasis and cursor preserved); no transcript
+  or startup output. The immediate rule is rendered in both cases; only the parked draft holds.
+  The adoption test seeds a synthetic torn counterpart with the immediate rule missing, then
+  uses the captured rows as the fake app's restored-size answer. No reporter capture is included.
