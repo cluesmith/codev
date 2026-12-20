@@ -135,12 +135,15 @@ export interface DeliverySession {
   /**
    * Epoch ms at which Tower adopted this session's already-running process after a restart (Issue
    * #2505), when it seeded its screen copy from a cut of the process's replay; absent or null for a
-   * session Tower started. Until output arrives after it, the copy is only what that cut could
-   * rebuild, so the liveness mark does not count it ({@link REATTACH_GRACE_MS}). Tower's clock: compared
-   * with {@link lastDataAt}, which at the adopt is the session process's own reading until its first
-   * output; a process clock ahead of Tower's only skips the grace, and the mark still needs its time.
+   * session Tower started. Until output arrives after it ({@link drawnSinceAdopt}), the copy is only
+   * what that replay could rebuild, so the liveness mark does not count it ({@link REATTACH_GRACE_MS}).
    */
   readonly adoptedAt?: number | null;
+  /**
+   * Whether the app has output since that adopt (Issue #2505), set by the output itself rather than
+   * read off two clocks, so a draw in the adopt's own millisecond counts. Absent reads as not yet.
+   */
+  readonly drawnSinceAdopt?: boolean;
   write(data: string): boolean;
 }
 
@@ -1807,13 +1810,13 @@ export class MailboxDrainer {
   /**
    * Issue #2505: may this pass count toward the liveness mark? Not for a session Tower adopted after a
    * restart that has drawn nothing since, until {@link REATTACH_GRACE_MS} has passed: its screen copy
-   * is a cut of the replay, not a frame the app drew. A session Tower started always counts.
+   * is a rebuild from the replay, not a frame the app drew. A session Tower started always counts.
    */
   private screenCounts(scope: MailScope, toAgent: string, now: number): boolean {
     const session = this.ports?.getSessionForAgent(scope, toAgent) ?? null;
     const adoptedAt = session?.adoptedAt;
     if (session === null || adoptedAt === undefined || adoptedAt === null) return true;
-    return session.lastDataAt > adoptedAt || now - adoptedAt >= REATTACH_GRACE_MS;
+    return session.drawnSinceAdopt === true || now - adoptedAt >= REATTACH_GRACE_MS;
   }
 
   /**

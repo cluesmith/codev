@@ -1107,9 +1107,9 @@ describe('Issue #2505: the liveness mark is a count of checks AND a length of ti
   });
 
   it('a reattached session that has drawn nothing since is not counted until the grace period has passed', async () => {
-    // Tower adopted its running process at 1000 and seeded the copy from a cut of the replay; the
-    // last output is the process's own, from before the adopt.
-    const { h, drainer } = stuckAgent(fakeSession({ adoptedAt: 1000, lastDataAt: 500 }));
+    // Tower adopted its running process at 1000 and seeded the copy from its replay; the app has
+    // output nothing since.
+    const { h, drainer } = stuckAgent(fakeSession({ adoptedAt: 1000, drawnSinceAdopt: false, lastDataAt: 500 }));
     for (let t = 0; t < REATTACH_GRACE_MS; t += 1_500) { await drainer.tick(); h.now += 1_500; }
     expect(h.livenessCalls).toEqual([]);
     expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
@@ -1123,10 +1123,10 @@ describe('Issue #2505: the liveness mark is a count of checks AND a length of ti
   });
 
   it('a reattached session counts from its first output after the adopt', async () => {
-    const session = fakeSession({ adoptedAt: 1000, lastDataAt: 500 });
+    const session = fakeSession({ adoptedAt: 1000, drawnSinceAdopt: false, lastDataAt: 500 });
     const { h, drainer } = stuckAgent(session);
     for (let i = 0; i < 20; i++) { await drainer.tick(); h.now += 1_500; }
-    (session as { lastDataAt: number }).lastDataAt = h.now; // the app draws again
+    Object.assign(session, { drawnSinceAdopt: true, lastDataAt: h.now }); // the app draws again
     const drewAt = h.now;
     while (h.now - drewAt < LIVENESS_MIN_MS) { await drainer.tick(); h.now += 1_500; }
     expect(h.livenessCalls).toEqual([]);

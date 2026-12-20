@@ -67,7 +67,8 @@ function ports(session: PtySession, liveness: LivenessInfo[]): DeliveryPorts {
 describe('#2505 a reattached pre-#2234 session whose replay holds no whole frame', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('is not counted toward the liveness mark until it draws again or the grace period passes', async () => {
+  /** A real session adopted at T0 in production's call shape, its copy with no input box, and a drainer. */
+  async function adoptedAtT0() {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(T0);
     // The replay the old process sends: its most recent bytes only, transcript repaints that never
@@ -83,7 +84,7 @@ describe('#2505 a reattached pre-#2234 session whose replay holds no whole frame
     await session.gateScreen!.read();
     expect(session.predatesOutputFix).toBe(true);
     expect(session.adoptedAt).toBe(T0);
-    expect(session.lastDataAt).toBeLessThan(T0);
+    expect(session.drawnSinceAdopt).toBe(false);
 
     const db = new Database(':memory:');
     db.exec(GLOBAL_SCHEMA);
@@ -91,33 +92,55 @@ describe('#2505 a reattached pre-#2234 session whose replay holds no whole frame
     const liveness: LivenessInfo[] = [];
     const drainer = new MailboxDrainer({ intervalMs: 999_999, escalationMs: 999_999 });
     drainer.start(ports(session, liveness), db);
+    /** The app draws a screen with no input box (a dialog that stays open), at the clock as it stands. */
+    const drawDialog = async () => {
+      (session as unknown as { shellperClient: EventEmitter }).shellperClient.emit('data', Buffer.from('\x1b[H\x1b[2J(a dialog, no prompt)'));
+      await session.gateScreen!.read();
+      expect(session.drawnSinceAdopt).toBe(true);
+    };
+    /** Backstop passes, a backstop interval apart, for as long as `ms` from `from`. */
+    const passFor = async (from: number, ms: number) => {
+      while (Date.now() - from < ms) {
+        await drainer.tick();
+        vi.setSystemTime(Date.now() + STEP);
+      }
+    };
+    const done = () => { drainer.stop(); db.close(); };
+    return { session, db, row, liveness, drainer, drawDialog, passFor, done };
+  }
+
+  it('is not counted toward the liveness mark until it draws again or the grace period passes', async () => {
+    const { db, row, liveness, drainer, drawDialog, passFor, done } = await adoptedAtT0();
 
     // Through the grace period: the copy has no input box on every pass, and nothing is raised.
-    while (Date.now() - T0 < REATTACH_GRACE_MS) {
-      await drainer.tick();
-      vi.setSystemTime(Date.now() + STEP);
-    }
+    await passFor(T0, REATTACH_GRACE_MS);
     expect(['no-composer-marker', 'no-region-end']).toContain(mailbox.getById(db, row.id)?.detail);
     expect(liveness).toEqual([]);
     expect(drainer.noInputBoxPastThreshold(WS, AGENT)).toBe(false);
 
-    // The app draws again, a screen with no input box (a dialog that stays open): that is counted,
-    // and once it has lasted the mark it is raised, once.
-    (session as unknown as { shellperClient: EventEmitter }).shellperClient.emit('data', Buffer.from('\x1b[H\x1b[2J(a dialog, no prompt)'));
-    await session.gateScreen!.read();
+    // The app draws again: that is counted, and once it has lasted the mark it is raised, once.
+    await drawDialog();
     const drewAt = Date.now();
-    expect(session.lastDataAt).toBeGreaterThan(T0);
-    while (Date.now() - drewAt < LIVENESS_MIN_MS) {
-      await drainer.tick();
-      vi.setSystemTime(Date.now() + STEP);
-    }
+    await passFor(drewAt, LIVENESS_MIN_MS);
     expect(liveness).toEqual([]);
     await drainer.tick();
     expect(liveness).toHaveLength(1);
     expect(liveness[0]).toMatchObject({ workspacePath: WS, toAgent: AGENT, reason: 'busy', noInputBox: true });
     expect(drainer.noInputBoxPastThreshold(WS, AGENT)).toBe(true);
+    done();
+  });
 
-    drainer.stop();
-    db.close();
+  it('counts a draw that lands in the same millisecond as the adopt: no grace is waited out', async () => {
+    const { liveness, drainer, drawDialog, passFor, done } = await adoptedAtT0();
+    // The app's output arrives before the clock has moved on from the adopt.
+    expect(Date.now()).toBe(T0);
+    await drawDialog();
+    // The dialog stays open: raised once it has lasted the mark from T0, not the grace and then the mark.
+    await passFor(T0, LIVENESS_MIN_MS);
+    expect(liveness).toEqual([]);
+    await drainer.tick();
+    expect(liveness).toHaveLength(1);
+    expect(liveness[0]).toMatchObject({ toAgent: AGENT, reason: 'busy', noInputBox: true });
+    done();
   });
 });
