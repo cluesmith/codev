@@ -380,6 +380,22 @@ function requestState(request: DecisionRequest & { setAside: boolean }): string 
   return `waiting for ${to === undefined ? 'an' : `${to}'s`} answer`;
 }
 
+/** One item's lines, at `indent`: its question, where it stands, and its recommended word and Impact line. */
+function itemLines(item: NonNullable<AttentionWorkspace['items']>[number], indent: string): string[] {
+  const lines = [`${indent}${coded(item.code, `${item.id}: ${item.question}`)}`];
+  const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;
+  // Issue #2449: Tower's own record of when it first saw the item; absent from an older Tower.
+  const seen = typeof item.firstSeenAt === 'string' ? `, first seen ${ago(item.firstSeenAt)}` : '';
+  // Spec 2496: an item on ice waits on nobody until it is back.
+  const state = item.onIce ? `on ice since ${ago(item.onIce.since)}, ${item.onIce.until === null ? 'until you say' : `until ${item.onIce.until}`}`
+    : item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`;
+  lines.push(`${indent}  ${state}${asked}${seen}`);
+  // Issue #2435: absent from a Tower older than it, and then not shown.
+  if (typeof item.recommended === 'string' && item.recommended !== '') lines.push(`${indent}  recommended: ${item.recommended}`);
+  if (typeof item.impact === 'string') lines.push(`${indent}  impact: ${item.impact}`);
+  return lines;
+}
+
 /**
  * The `decisions` read as lines for a person: each workspace's open items, its question, its
  * ruling, its recommended word and its Impact line, and on this Tower its requests, under how many wait on the owner (Spec 2209: the count every
@@ -407,22 +423,9 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
     ];
     lines.push(`  ${w.name}: ${w.path}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`);
     for (const problem of w.problems ?? []) lines.push(`    file problem: ${fileProblemWords(problem, w.outsideOpen ?? [])}`);
-    for (const item of listed) {
-      lines.push(`    ${coded(item.code, `${item.id}: ${item.question}`)}`);
-      const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;
-      // Issue #2449: Tower's own record of when it first saw the item; absent from an older Tower.
-      const seen = typeof item.firstSeenAt === 'string' ? `, first seen ${ago(item.firstSeenAt)}` : '';
-      lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}${seen}`);
-      // Issue #2435: absent from a Tower older than it, and then not shown.
-      if (typeof item.recommended === 'string' && item.recommended !== '') lines.push(`      recommended: ${item.recommended}`);
-      if (typeof item.impact === 'string') lines.push(`      impact: ${item.impact}`);
-    }
+    for (const item of listed) lines.push(...itemLines(item, '    '));
     if (iced.length > 0) lines.push('    On ice');
-    for (const item of iced) {
-      lines.push(`      ${coded(item.code, `${item.id}: ${item.question}`)}`);
-      const { since, until } = item.onIce!;
-      lines.push(`        on ice since ${ago(since)}, ${until === null ? 'until you say' : `until ${until}`}`);
-    }
+    for (const item of iced) lines.push(...itemLines(item, '      '));
     // Issue #2449: your recent answers in your own words, newest first; absent from an older Tower.
     for (const answer of w.ownWords ?? []) {
       const heading = answer.question === null ? '' : `: ${answer.question}`;

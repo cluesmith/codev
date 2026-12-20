@@ -431,7 +431,8 @@ describe('Issue #2449: older readers, and what afx machine prints', () => {
   it('afx machine attention and agents print the new values, and --json carries them', async () => {
     const decisions = decisionsOf((await buildProjection(sources(), 'decisions', null)).result);
     const lines = renderMachineDecisions(decisions);
-    expect(lines).toContainEqual(expect.stringMatching(/^ {6}waiting for your word, asked .*, first seen .*$/));
+    // Spec 2496: z-1 is on ice in the fixture, so it is listed under "On ice", with the same detail.
+    expect(lines).toContainEqual(expect.stringMatching(/^ {8}on ice since .*, until you say, asked .*, first seen .*$/));
     expect(lines).toContainEqual(expect.stringMatching(/^ {4}your words on r-1: Release it\? \(ship\), /));
     expect(readJson({ read: 'decisions', unlisted: 0, decisions } as Parameters<typeof readJson>[0])).toMatchObject({
       workspaces: [{ path: '/w/a', ownWords: [] }, { path: '/w/b', ownWords: [{ id: 'r-1' }, { id: 'r-2' }, { id: 'r-4' }], items: [{ firstSeenAt: '2026-12-09T08:00:00.000Z' }, { firstSeenAt: null }] }],
