@@ -1,7 +1,7 @@
 id: bugfix-2510
 title: tower-does-not-answer-claude-c
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-20T00:32:40.409Z'
-updated_at: '2026-12-20T00:32:40.448Z'
+updated_at: '2026-12-20T00:36:05.734Z'
