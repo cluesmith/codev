@@ -478,6 +478,11 @@ export class PtySession extends EventEmitter {
   // Issue #2210: the screen mirror was rebuilt from a replay and the app has not been asked to draw
   // since, so what a window is sent may be a mix of old frames. See {@link screenRebuilt}.
   private _screenRebuilt = false;
+  // Issue #2505: when Tower adopted this session's running process and seeded its copy from the
+  // replay; null for a session Tower started. See {@link adoptedAt}.
+  private _adoptedAt: number | null = null;
+  // Issue #2505: the app has output since that adopt. See {@link drawnSinceAdopt}.
+  private _drawnSinceAdopt = false;
   // Issue #2210: the redraw a window asked for, until it is done, and when the last one began.
   private viewerRedraw: Promise<ViewerRedrawOutcome> | null = null;
   private viewerRedrawAt = Number.NEGATIVE_INFINITY;
@@ -699,6 +704,11 @@ export class PtySession extends EventEmitter {
     // adopted moments before still holds the rebuilt mirror.
     if (options.adopted) this.armRepaintNudge('adopted');
     if (options.adopted && screenSeed.length > 0) this._screenRebuilt = true;
+    // Issue #2505: stamped after the seed, so only output that arrives from here on counts as a draw.
+    if (options.adopted) {
+      this._adoptedAt = Date.now();
+      this._drawnSinceAdopt = false;
+    }
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
     // size is the one Tower should be driving toward; adopting the shellper's above only fixed
@@ -1093,6 +1103,8 @@ export class PtySession extends EventEmitter {
   private emitOutput(data: string): void {
     // Track last output activity for idle detection (Spec 467)
     this._lastDataAt = Date.now();
+    // Issue #2505: a fact, not a clock comparison: output in the adopt's own millisecond is a draw.
+    this._drawnSinceAdopt = true;
 
     // Spec 1313 Phase 5: (re)arm the output-quiescence trigger so held mail drains
     // shortly after a streaming agent settles, rather than at the next backstop tick.
@@ -1479,6 +1491,23 @@ export class PtySession extends EventEmitter {
    */
   get screenRebuilt(): boolean {
     return this._screenRebuilt;
+  }
+
+  /**
+   * Epoch ms at which Tower adopted this session's already-running process (after a restart) and
+   * seeded its screen copy from the replay; null for a session Tower started (Issue #2505).
+   */
+  get adoptedAt(): number | null {
+    return this._adoptedAt;
+  }
+
+  /**
+   * Whether the app has output since Tower last adopted this session's process (Issue #2505): its
+   * screen copy then holds what the app drew, not only what the replay could rebuild. Set by the
+   * output itself, so a draw in the adopt's own millisecond counts. False until the first output.
+   */
+  get drawnSinceAdopt(): boolean {
+    return this._drawnSinceAdopt;
   }
 
   /**

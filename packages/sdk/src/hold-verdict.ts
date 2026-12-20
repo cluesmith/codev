@@ -347,7 +347,8 @@ export const OLD_SESSION_PROCESS_WORDS = `${OLD_SESSION_PROCESS.found}. ${OLD_SE
 
 /**
  * Issue #2214: a hold on a screen the gate could not verify ({@link isUnverifiedScreen}) that has
- * lasted the liveness threshold, worded once for every surface that shows it, beside its reason.
+ * lasted the liveness threshold (ten checks over at least 150 s, Issue #2505), worded once for every
+ * surface that shows it, beside its reason.
  *
  * Tower knows one thing about such a screen: it found no input box on it. It cannot tell an open
  * panel or picker (which has none) from an app whose look has changed, or one that exited to a

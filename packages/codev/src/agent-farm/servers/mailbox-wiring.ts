@@ -89,8 +89,9 @@ export { formatOwnerNoticeBody } from './held-words.js';
  * output within this window: that distinguishes a genuinely broken/unknown classifier on
  * a LIVE, producing app (worth alarming) from a dormant unknown session (still visible in
  * `afx inbox`, but no loud alarm). Not asked of a recognized app whose screen has shown no input
- * box throughout (Issue #2214): that app is idle by nature. Sized well above the streak's own duration
- * (threshold × backstop interval ≈ 15s) so an actively-failing app comfortably qualifies.
+ * box throughout (Issue #2214): that app is idle by nature. Measured back from the crossing, which comes
+ * once the run has lasted the mark (Issue #2505: at least `LIVENESS_MIN_MS`), so it asks whether the app
+ * is producing then; an actively-failing app comfortably qualifies.
  */
 const LIVENESS_RECENT_OUTPUT_MS = 30_000;
 
@@ -263,7 +264,8 @@ export async function classifyAgentScreen(session: DeliverySession, profile: Gat
 
 /**
  * Issue #2214: has Tower found no input box on `toAgent`'s screen for a while? True when its held
- * mail has met a screen the gate cannot verify for the liveness threshold of passes, and the screen
+ * mail has met a screen the gate cannot verify for the liveness mark (ten passes over at least
+ * `LIVENESS_MIN_MS`, Issue #2505), and the screen
  * copy still classifies so (`no-composer-marker` / `no-region-end`). Read live from the mirror as
  * parsed so far, never stored, so it ends when the app draws its input box again or the hold ends.
  * False with no session, mirror, profile or drainer, and while output is still unparsed.
@@ -282,7 +284,8 @@ export function noInputBoxFor(scope: MailScope, toAgent: string, session?: Deliv
 
 /**
  * The part of {@link noInputBoxFor} that is the drainer's memory alone: `toAgent` has held mail, and its
- * latest passes, for the liveness threshold, found no input box. False once that mail is gone.
+ * latest passes, for the liveness mark (ten of them over at least `LIVENESS_MIN_MS`, Issue #2505), found
+ * no input box. False once that mail is gone.
  */
 export function noInputBoxRunFor(scope: MailScope, toAgent: string): boolean {
   return drainer?.noInputBoxPastThreshold(scope, toAgent) === true;

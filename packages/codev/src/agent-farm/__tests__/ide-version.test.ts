@@ -140,15 +140,19 @@ describe('compareVersions', () => {
 
 describe('buildIdeServerEnv', () => {
   const nodeDir = dirname(process.execPath);
+  // Issue #2485: directories that are never the running Node's, wherever it is installed (a system
+  // Node lives in /usr/bin, so a PATH of /usr/bin would already hold it).
+  const otherA = join(nodeDir, 'codev-test-not-node-a');
+  const otherB = join(nodeDir, 'codev-test-not-node-b');
 
   it('prepends the running Node directory to PATH', () => {
-    const env = buildIdeServerEnv({ PATH: ['/usr/bin', '/bin'].join(delimiter) });
-    expect(env.PATH.split(delimiter)).toEqual([nodeDir, '/usr/bin', '/bin']);
+    const env = buildIdeServerEnv({ PATH: [otherA, otherB].join(delimiter) });
+    expect(env.PATH.split(delimiter)).toEqual([nodeDir, otherA, otherB]);
   });
 
   it('moves the Node directory to the front when it appears later, without duplicating it', () => {
-    const env = buildIdeServerEnv({ PATH: ['/usr/bin', nodeDir, '/bin', nodeDir].join(delimiter) });
-    expect(env.PATH.split(delimiter)).toEqual([nodeDir, '/usr/bin', '/bin']);
+    const env = buildIdeServerEnv({ PATH: [otherA, nodeDir, otherB, nodeDir].join(delimiter) });
+    expect(env.PATH.split(delimiter)).toEqual([nodeDir, otherA, otherB]);
   });
 
   it.skipIf(posixStubsOnly)('sets PATH when the base env has none', () => {

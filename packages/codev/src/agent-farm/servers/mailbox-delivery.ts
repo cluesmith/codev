@@ -132,6 +132,18 @@ export interface DeliverySession {
    * leaves the row held") instead of being marked delivered off the paced-write timer.
    */
   readonly writable: boolean;
+  /**
+   * Epoch ms at which Tower adopted this session's already-running process after a restart (Issue
+   * #2505), when it seeded its screen copy from a cut of the process's replay; absent or null for a
+   * session Tower started. Until output arrives after it ({@link drawnSinceAdopt}), the copy is only
+   * what that replay could rebuild, so the liveness mark does not count it ({@link REATTACH_GRACE_MS}).
+   */
+  readonly adoptedAt?: number | null;
+  /**
+   * Whether the app has output since that adopt (Issue #2505), set by the output itself rather than
+   * read off two clocks, so a draw in the adopt's own millisecond counts. Absent reads as not yet.
+   */
+  readonly drawnSinceAdopt?: boolean;
   write(data: string): boolean;
 }
 
@@ -1594,6 +1606,17 @@ const DEFAULT_ESCALATION_MS = 60_000;
 // the screen (a drifted profile), so its mail will never deliver. The threshold filters
 // transient boot/relaunch screens, which resolve well before it.
 const LIVENESS_STREAK_THRESHOLD = 10;
+// Issue #2505: and the run must have lasted this long on the clock. Ten checks alone took ~14 s,
+// because the fast retries feed the same count as the backstop tick, and every false alarm after the
+// 2026-12-19 restart cleared within ~90 s of its hold beginning (warned at ~14 s, delivered 18-75 s
+// later). 150 s outlasts that with a margin and stays under the owner notice (3 x escalation, 180 s)
+// at the default escalation. A `mailbox.escalationSeconds` under 50 s brings the owner notice before
+// the mark, so that notice is worded as a screen not verified rather than as no input box found.
+export const LIVENESS_MIN_MS = 150_000;
+// Issue #2505: a session Tower adopted after a restart is not counted toward the liveness mark until
+// it has produced output since the adopt, or this long has passed: its screen copy is rebuilt from the
+// process's replay, only its most recent bytes, which may hold no input box until the app next draws one.
+export const REATTACH_GRACE_MS = 150_000;
 // Spec 1313 round 3 (change 3): the owner-notice threshold is a small MULTIPLE of the
 // escalation age — a row must be deliverable-but-stuck for this much longer than the basic
 // `escalated` flag before its owner architect is alarmed, so a briefly-busy line does not
@@ -1620,6 +1643,24 @@ const INPUT_RETRY_MARGIN_MS = 25;
 // arrow presses per repetition — so the old threshold would have libelled a human as a machine.
 // A wall-clock bound says what the comment always meant and cannot drift with the cadence.
 const CONSECUTIVE_INPUT_HOLD_WARN_MS = 90_000;
+
+/**
+ * One agent's unbroken run of passes the gate could not verify (Issue #2214), with when each run
+ * began on the drainer's clock (Issue #2505), and whether the liveness alarm has been raised for it.
+ */
+interface UnverifiedRun {
+  passes: number;
+  since: number;
+  /** The latest of those passes that found no input box, and when the first of them was. */
+  noInputBox: number;
+  noInputBoxSince: number;
+  reported: boolean;
+}
+
+/** Has a run of `count` passes begun at `since` lasted the liveness mark, the count and the time (Issue #2505)? */
+function lastedLivenessMark(count: number, since: number, now: number): boolean {
+  return count >= LIVENESS_STREAK_THRESHOLD && now - since >= LIVENESS_MIN_MS;
+}
 
 /** One agent's unbroken run of input-holds (Issue #1473). See {@link CONSECUTIVE_INPUT_HOLD_WARN_MS}. */
 interface InputHoldStreak {
@@ -1657,7 +1698,7 @@ export class MailboxDrainer {
    * the liveness alarm counts, and how many of the latest of them found no input box on its screen
    * ({@link isUnverifiedScreen}; Issue #2214, see {@link noInputBoxPastThreshold}).
    */
-  private readonly unverifiedRuns = new Map<string, { passes: number; noInputBox: number }>();
+  private readonly unverifiedRuns = new Map<string, UnverifiedRun>();
   // Spec 1313 round 3 (change 3): agents for which an owner starvation notice has already been
   // raised this Tower lifetime — so the notice fires ONCE per episode, not once per tick. An
   // entry is cleared when the agent's eligible held set drains (its starvation is over), which
@@ -1755,13 +1796,27 @@ export class MailboxDrainer {
   }
 
   /**
-   * Has the gate found no input box on this agent's screen for the liveness threshold of consecutive
-   * passes (Issue #2214)? Short of it, a screen without one is an app caught mid-redraw. Only those
-   * passes count: ten held on a person's draft, or on an app no profile matches, say nothing about
-   * the one torn frame after them.
+   * Has the gate found no input box on this agent's screen for the liveness mark: the threshold of
+   * consecutive passes (Issue #2214) over at least {@link LIVENESS_MIN_MS} (Issue #2505)? Short of it, a
+   * screen without one is an app caught mid-redraw. Only those passes count: ten held on a person's
+   * draft, or on an app no profile matches, say nothing about the one torn frame after them.
    */
   noInputBoxPastThreshold(scope: MailScope, toAgent: string): boolean {
-    return (this.unverifiedRuns.get(agentKey(scope, toAgent))?.noInputBox ?? 0) >= LIVENESS_STREAK_THRESHOLD;
+    const run = this.unverifiedRuns.get(agentKey(scope, toAgent));
+    if (run === undefined) return false;
+    return lastedLivenessMark(run.noInputBox, run.noInputBoxSince, this.ports?.now() ?? Date.now());
+  }
+
+  /**
+   * Issue #2505: may this pass count toward the liveness mark? Not for a session Tower adopted after a
+   * restart that has drawn nothing since, until {@link REATTACH_GRACE_MS} has passed: its screen copy
+   * is a rebuild from the replay, not a frame the app drew. A session Tower started always counts.
+   */
+  private screenCounts(scope: MailScope, toAgent: string, now: number): boolean {
+    const session = this.ports?.getSessionForAgent(scope, toAgent) ?? null;
+    const adoptedAt = session?.adoptedAt;
+    if (session === null || adoptedAt === undefined || adoptedAt === null) return true;
+    return session.drawnSinceAdopt === true || now - adoptedAt >= REATTACH_GRACE_MS;
   }
 
   /**
@@ -2087,26 +2142,41 @@ export class MailboxDrainer {
     // line (Constraint 1 — must not false-alarm), and `no-live-pty` is no session at all.
     // Only passes of those classes count (Issue #2214): a message already held on a draft when the
     // screen became unreadable is reported once that has lasted.
-    // Reported once at the crossing (not per tick); the threshold filters transient boot/
-    // relaunch screens. The pure module only reports the crossing — the live binding
+    // Reported once at the crossing (not per tick); the threshold, a count AND a time on the clock
+    // (Issue #2505), filters transient boot/relaunch screens and a fast retry's burst of checks.
+    // The pure module only reports the crossing — the live binding
     // ({@link DeliveryPorts.onLiveness}) applies the spec's "with recent output" gate and
     // does the loud log + broadcast, so an idle unknown session does not false-alarm.
     if (!isClassifierStuck(outcome.reason, outcome.detail)) {
       this.unverifiedRuns.delete(key);
       return;
     }
-    const before = this.unverifiedRuns.get(key) ?? { passes: 0, noInputBox: 0 };
-    const run = { passes: before.passes + 1, noInputBox: isUnverifiedScreen(outcome.detail) ? before.noInputBox + 1 : 0 };
+    const now = this.ports?.now() ?? Date.now();
+    const { scope, toAgent } = splitAgentKey(key);
+    // Issue #2505: a reattached session's copy, not yet redrawn, is not counted at all.
+    if (!this.screenCounts(scope, toAgent, now)) {
+      this.unverifiedRuns.delete(key);
+      return;
+    }
+    const before = this.unverifiedRuns.get(key);
+    const noBox = isUnverifiedScreen(outcome.detail);
+    const run: UnverifiedRun = {
+      passes: (before?.passes ?? 0) + 1,
+      since: before?.since ?? now,
+      noInputBox: noBox ? (before?.noInputBox ?? 0) + 1 : 0,
+      noInputBoxSince: noBox && before !== undefined && before.noInputBox > 0 ? before.noInputBoxSince : now,
+      reported: before?.reported ?? false,
+    };
     this.unverifiedRuns.set(key, run);
-    if (run.passes === LIVENESS_STREAK_THRESHOLD) {
-      const { scope, toAgent } = splitAgentKey(key);
+    if (!run.reported && lastedLivenessMark(run.passes, run.since, now)) {
+      run.reported = true;
       this.ports?.onLiveness({
         workspacePath: scope,
         toAgent,
         streak: run.passes,
         reason: outcome.reason,
         detail: outcome.detail,
-        ...(run.noInputBox >= LIVENESS_STREAK_THRESHOLD ? { noInputBox: true as const } : {}),
+        ...(lastedLivenessMark(run.noInputBox, run.noInputBoxSince, now) ? { noInputBox: true as const } : {}),
       });
     }
   }

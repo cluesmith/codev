@@ -42,6 +42,7 @@ vi.mock('../servers/tower-terminals.js', async (importActual) => ({
 
 import { NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { getMailboxDrainer, makeDeliveryPorts, noInputBoxFor, stopMailboxDrainer } from '../servers/mailbox-wiring.js';
+import { LIVENESS_MIN_MS } from '../servers/mailbox-delivery.js';
 import { liveArchitects } from '../servers/live-agents.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
 import { setArchitectByName, upsertBuilder } from '../state.js';
@@ -83,6 +84,7 @@ describe('an architect on a profile that starts through a wrapper (Spec 2178)', 
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     stopMailboxDrainer();
     getWorkspaceTerminals().delete(WS);
     manager.shutdown();
@@ -121,9 +123,17 @@ describe('an architect on a profile that starts through a wrapper (Spec 2178)', 
     }).id;
     const ids = { review: held('review'), unrecorded: held('unrecorded') };
 
-    for (let i = 0; i < 9; i++) for (const agent of ['review', 'unrecorded']) await getMailboxDrainer().scheduleDrain(WS, agent);
+    // Issue #2505: "for a while" is ten passes AND `LIVENESS_MIN_MS`, so the clock moves on before each round.
+    let offset = 0;
+    const realNow = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    const round = async () => {
+      offset += Math.ceil(LIVENESS_MIN_MS / 9);
+      for (const agent of ['review', 'unrecorded']) await getMailboxDrainer().scheduleDrain(WS, agent);
+    };
+    for (let i = 0; i < 9; i++) await round();
     expect(noInputBoxFor(WS, 'review')).toBe(false);
-    for (const agent of ['review', 'unrecorded']) await getMailboxDrainer().scheduleDrain(WS, agent);
+    await round();
 
     // Delivery reads it as the recorded harness, and so does this.
     expect(mailbox.getById(getGlobalDb(), ids.review)).toMatchObject({ status: 'held', reason: 'busy', detail: 'no-composer-marker' });
@@ -134,6 +144,7 @@ describe('an architect on a profile that starts through a wrapper (Spec 2178)', 
     expect(mailbox.getById(getGlobalDb(), ids.unrecorded)).toMatchObject({ status: 'held', reason: 'no-profile' });
     expect(noInputBoxFor(WS, 'unrecorded')).toBe(false);
     expect(served('unrecorded')?.needsInput).toBeUndefined();
+    clock.mockRestore();
   }, 30_000);
 
   it("is named in a starving builder's notice as showing the same dialog", async () => {
