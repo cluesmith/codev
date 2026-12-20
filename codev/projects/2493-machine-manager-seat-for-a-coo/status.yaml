@@ -1,17 +1,29 @@
 id: '2493'
 title: machine-manager-seat-for-a-coo
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: role-file
+    title: machineManager.roleFile appended to the Machine Manager role, status and docs
+    status: in_progress
+  - id: machine-read
+    title: The Machine Manager's served agent state in the local and peer machine reads
+    status: pending
+  - id: manager-page
+    title: 'Tower page: the Machine Manager alone and on its conversation by address'
+    status: pending
+  - id: coordinator-e2e
+    title: Two-Tower proof that the Manager on the coordinator Tower has the coordinator's reach
+    status: pending
+current_plan_phase: role-file
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-20T01:17:26.842Z'
-updated_at: '2026-12-20T01:26:42.935Z'
+updated_at: '2026-12-20T01:32:33.612Z'
