@@ -33,7 +33,7 @@ The machine agents read now names each live, writable agent's terminal and harne
 
 ## Consultation Feedback
 
-Gemini produced no output in either round (the `agy` lane skips when unauthenticated); only Codex and Claude reviewed. ASPIR runs no per-phase implementation review.
+In the spec and plan rounds Gemini produced no output (the `agy` lane skips when unauthenticated), so only Codex and Claude reviewed; the PR round ran Codex and Gemini. ASPIR runs no per-phase implementation review.
 
 ### Specify Phase (Round 1)
 
@@ -68,9 +68,13 @@ Gemini produced no output in either round (the `agy` lane skips when unauthentic
 - **Concern**: consider `onFocus` in event isolation; split `LiveSession` into its own commit → **Addressed** (both).
 - **Concern**: `machine-agents.ts` doc comment about no process / no network call → **Addressed**: still true, comment updated.
 
-### PR Phase
+### PR Phase (Round 1)
 
-Recorded in the PR's consultation rounds.
+#### Codex (APPROVE)
+- No concerns raised.
+
+#### Gemini (APPROVE)
+- **Concern** (non-blocking): a landing after Add or Stop (`focusIfFree`) treats focus on a button inside a host's slot as free and could move it to the landed row → **Addressed**: `focusIsFree` now treats any focus inside `.codev-machine-agent-slot` as not free; a new test keeps the focus on a button in the content through such a landing, and fails without the fix.
 
 ## Lessons Learned
 

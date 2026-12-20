@@ -1057,6 +1057,16 @@ describe("Issue #2492: a host's action and content on agent rows", () => {
       }
     });
 
+    it("keeps the focus on a button in it when a landing after Add or Stop arrives (focusIfFree)", async () => {
+      const { Probe } = probe();
+      const { rerender, props } = withContent(Probe);
+      const button = screen.getByRole('button', { name: 'main button' });
+      act(() => { button.focus(); });
+      rerender(<MachineTreeSection {...props} reveal={{ key: machineRowKey.workspace('/Users/dev/beta'), seq: 1, focusIfFree: true }} />);
+      await waitFor(() => expect(rowNamed(/^beta/)).toHaveAttribute('aria-expanded', 'true'));
+      expect(document.activeElement).toBe(button);
+    });
+
     it('takes presses in it without moving the focus to the row or toggling it', () => {
       const { Probe } = probe();
       withContent(Probe);

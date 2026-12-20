@@ -662,12 +662,14 @@ interface Landing {
 /**
  * Whether a landing that follows a later answer may take the focus: only when the focus is nowhere,
  * or on this section's own buttons and rows, where the act left it. Not from a text field (the
- * filter, the Add form) or from elsewhere on the page (the Machine Manager's terminal).
+ * filter, the Add form), from a host's content under an agent row (Issue #2492: its own buttons
+ * included), or from elsewhere on the page (the Machine Manager's terminal).
  */
 function focusIsFree(section: HTMLElement): boolean {
   const active = section.ownerDocument.activeElement;
   if (active === null || active === section.ownerDocument.body) return true;
   if (!section.contains(active)) return false;
+  if (active.closest('.codev-machine-agent-slot') !== null) return false;
   return !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active instanceof HTMLElement && active.isContentEditable));
 }
 
