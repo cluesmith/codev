@@ -84,6 +84,8 @@ let files: Map<string, string>;
 let opened: Stream[];
 /** Each stream's response, as Tower writes it. */
 let responses: http.ServerResponse[];
+/** Set by a test to stand a road of its own between Tower and the page (issue #2508); before Tower writes. */
+let shapeResponse: ((res: http.ServerResponse) => void) | null = null;
 /** The Machine Manager's streams and their deps (Spec 2245), served under `/m/`; set by its own tests. */
 let machineDeps: ConversationDeps | null = null;
 let machineStreams: ConversationStreams | null = null;
@@ -171,6 +173,7 @@ beforeEach(async () => {
   logs = [];
   opened = [];
   responses = [];
+  shapeResponse = null;
   files = new Map();
   clock = Date.now();
   directoryNow = 1_000_000;
@@ -231,6 +234,7 @@ beforeEach(async () => {
     const workspacePath = match[1] === 'a' ? WS : OTHER_WS;
     if (match[3] === 'stream') {
       responses.push(res);
+      shapeResponse?.(res);
       void streams.handle(req, res, workspacePath, match[2], url);
     }
     else void handleConversationEntries(req, res, deps, workspacePath, match[2], url);
@@ -1120,6 +1124,27 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     text: `${String(n).padStart(6, '0')} ${'w'.repeat(LIVE_TEXT_CAP_BYTES - 8)}`,
   });
 
+  /** A recorded reply of 64 KiB, numbered (reply text is not cut). */
+  const bigReply = (n: number) => ({ ...reply(`big-${n}`), message: { id: `msg_big_${n}`, role: 'assistant', content: [{ type: 'text', text: `${String(n).padStart(6, '0')} ${'e'.repeat(64 * 1024)}` }] } });
+
+  /**
+   * Record a 64 KiB reply every 25 ms (the reader polls every 20 ms here, so each goes as one frame), and
+   * send the largest card with each, until Tower ends the stream. Issue #2508: cards no longer fill the
+   * queue of a page that has stopped reading (only a card's newest version is held for it), so what fills
+   * it here is what the record holds, as for a page behind on a busy agent. How many were recorded.
+   */
+  async function entriesUntilEnded(res: http.ServerResponse, sink?: (n: number) => void): Promise<number> {
+    let n = 0;
+    while (!res.destroyed && n < 400) {
+      appendFileSync(recordPath(SESSION), lines(bigReply(n)));
+      sink?.(n);
+      n += 1;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return n;
+  }
+  const bigFrame = (n: number) => Buffer.byteLength(`data: ${JSON.stringify({ type: 'entries', sessionId: SESSION, entries: [bigReply(n)], initial: false, cursor: 'x'.repeat(120), hasEarlier: false })}\n\n`);
+
   it('is ended once its page leaves 1 MiB unread: never queued past that, logged once, its place under the cap released, and back by cursor with the card whole and nothing twice', async ({ task }) => {
     let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
     let latest: ConversationLiveEvent | null = null;
@@ -1153,15 +1178,10 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
       return written;
     };
 
-    // While the page reads nothing, a reply is recorded and the largest card is sent, tick after tick.
+    // While the page reads nothing, replies are recorded and the largest card is sent with each.
     appendFileSync(recordPath(SESSION), lines(reply(2)));
     expect(await waitUntil(() => beforeTick.length > 0)).toBe(true);
-    let sent = 0;
-    while (!res.destroyed && sent < 2000) {
-      sink!(largestCard(sent));
-      sent += 1;
-      await new Promise(resolve => setImmediate(resolve));
-    }
+    const sent = await entriesUntilEnded(res, n => sink!(largestCard(n)));
     expect(res.destroyed).toBe(true);
 
     // Ended once, with its numbers and no text: the page read its opening, so the bound is 1 MiB.
@@ -1172,27 +1192,31 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     expect(allowance).toBe(0);
     expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES);
     expect(queued).toBeGreaterThan(bound);
-    // Never queued past the bound before a tick's writes, and never more than one card past it after.
+    // Never queued past the bound before a tick's writes, and never more than one frame (an entry, or a
+    // card written once the queue was empty) past it after.
     const cardFrame = Buffer.byteLength(`data: ${JSON.stringify(largestCard(sent))}\n\n`);
     expect(Math.max(...beforeTick)).toBeLessThanOrEqual(bound);
-    expect(most).toBeLessThanOrEqual(bound + cardFrame);
+    expect(most).toBeLessThanOrEqual(bound + Math.max(bigFrame(sent), cardFrame));
     expect(counters.streamsEndedUnread).toBe(1);
     // For the review's costs, in the JSON report: what it took to end it here.
-    (task.meta as Record<string, unknown>).streamEndedUnread = { platform: process.platform, queued, bound, most, cards: sent, cardFrame };
+    (task.meta as Record<string, unknown>).streamEndedUnread = { platform: process.platform, queued, bound, most, entries: sent, frame: bigFrame(sent) };
 
     // Its place under the cap (1 here) is released, and its reader's lease with it.
     expect(streams.size).toBe(0);
     page.socket.destroy();
 
-    // The page reconnects by cursor: the reply recorded meanwhile once, then the card whole, the latest.
+    // The page reconnects by cursor: what was recorded meanwhile (past a window's worth: `reset`, then the
+    // newest window), each entry once and up to the last, then the card whole, the latest, then state.
     const back = await openStream(streamPath('t-main', cursor));
     expect(back.status).toBe(200);
     expect((await back.next()).type).toBe('hello');
     expect((await back.next()).type).toBe('session');
-    expect(uuids(await back.next())).toEqual(['r-2']);
-    expect(await back.next()).toEqual(latest);
-    expect((await back.next()).type).toBe('state');
-    expect(back.events.filter(isEntries).flatMap(uuids)).toEqual(['r-2']);
+    const state = await back.until(event => event.type === 'state', 10_000);
+    const sentBack = back.events.slice(0, back.events.indexOf(state));
+    const entryUuids = sentBack.filter(isEntries).flatMap(uuids);
+    expect(entryUuids.at(-1)).toBe(`r-big-${sent - 1}`);
+    expect(new Set(entryUuids).size).toBe(entryUuids.length);
+    expect(sentBack.at(-1)).toEqual(latest);
     back.close();
   });
 
@@ -1210,15 +1234,31 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     return holder;
   }
 
-  /** Send the largest card tick after tick until Tower ends the stream; how many were sent. */
-  async function cardsUntilEnded(sink: { send: (event: ConversationLiveEvent) => void }, res: http.ServerResponse): Promise<number> {
-    let sent = 0;
-    while (!res.destroyed && sent < 2000) {
-      sink.send(largestCard(sent));
-      sent += 1;
-      await new Promise(resolve => setImmediate(resolve));
+  /**
+   * Issue #2485: every length of `res`'s queue Tower reads from now on, so a test can tell whether the
+   * window was still queued at each of Tower's checks. How much of a window the operating system's
+   * socket buffers take from the queue, and when, depends on the machine and its load; what Tower
+   * saw does not.
+   */
+  function queueReadings(res: http.ServerResponse): number[] {
+    const readings: number[] = [];
+    let proto: object | null = Object.getPrototypeOf(res);
+    let getter: (() => number) | undefined;
+    while (proto !== null && getter === undefined) {
+      getter = Object.getOwnPropertyDescriptor(proto, 'writableLength')?.get as (() => number) | undefined;
+      proto = Object.getPrototypeOf(proto);
     }
-    return sent;
+    if (getter === undefined) throw new Error('writableLength has no getter on the response');
+    const read = getter;
+    Object.defineProperty(res, 'writableLength', {
+      configurable: true,
+      get(this: http.ServerResponse) {
+        const length = read.call(this);
+        readings.push(length);
+        return length;
+      },
+    });
+    return readings;
   }
 
   /**
@@ -1263,14 +1303,14 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     // The page reads its whole opening, the 4 MiB window included, then nothing.
     const page = await stalledPage(streamPath('t-main'));
     const res = responses[0];
-    const cards = await cardsUntilEnded(sink, res);
+    const recorded = await entriesUntilEnded(res, n => sink.send(largestCard(n)));
     expect(res.destroyed).toBe(true);
     const { queued, bound, allowance } = endedNumbers();
     expect(allowance).toBe(0);
     expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES);
     expect(queued).toBeGreaterThan(bound);
-    expect(queued).toBeLessThanOrEqual(bound + Buffer.byteLength(`data: ${JSON.stringify(largestCard(cards))}\n\n`));
-    (task.meta as Record<string, unknown>).streamEndedAfterWindow = { platform: process.platform, queued, bound, cards };
+    expect(queued).toBeLessThanOrEqual(bound + Math.max(bigFrame(recorded), Buffer.byteLength(`data: ${JSON.stringify(largestCard(recorded))}\n\n`)));
+    (task.meta as Record<string, unknown>).streamEndedAfterWindow = { platform: process.platform, queued, bound, entries: recorded };
     page.socket.destroy();
   });
 
@@ -1297,8 +1337,8 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     await new Promise(resolve => setTimeout(resolve, 200));
     expect(res.destroyed).toBe(false);
     expect(logs.filter(line => line.includes('ended a stream'))).toEqual([]);
-    // 1 MiB more on top of the window ends it.
-    const cards = await cardsUntilEnded(sink, res);
+    // 1 MiB more on top of the window ends it: recorded entries (cards are held, newest only).
+    const cards = await entriesUntilEnded(res, n => sink.send(largestCard(n)));
     expect(res.destroyed).toBe(true);
     const { queued, bound, allowance } = endedNumbers();
     // The window's allowance while the window is in the queue; none once a check found it drained.
@@ -1332,6 +1372,186 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     expect(logs.filter(line => line.includes('ended a stream'))).toEqual([]);
     expect(counters.streamsEndedUnread).toBe(0);
     stream.close();
+  });
+});
+
+describe('issue #2508: a slow road, cards held to their newest version, and a road that has stopped', () => {
+  /**
+   * A road between Tower and the page that takes `rate()` bytes a second from Tower's queue, in 10 ms
+   * steps, as a busy tunnel does: Tower's queue (`writableLength`) is what the road has not taken yet.
+   * What it took is parsed as the page parses it. Nothing reaches the socket: the road is the page.
+   */
+  interface Road { frames: ConversationStreamEvent[]; queued(): number; destroyed(): boolean }
+  function road(res: http.ServerResponse, rate: () => number): Road {
+    const queue: Buffer[] = [];
+    let queued = 0;
+    let taken = '';
+    const frames: ConversationStreamEvent[] = [];
+    (res as unknown as { write: (chunk: string | Buffer) => boolean }).write = chunk => {
+      const bytes = Buffer.from(chunk);
+      queue.push(bytes);
+      queued += bytes.length;
+      return true;
+    };
+    Object.defineProperty(res, 'writableLength', { configurable: true, get: () => queued });
+    const timer = setInterval(() => {
+      let budget = Math.floor(rate() / 100);
+      while (budget > 0 && queue.length > 0) {
+        const head = queue[0];
+        const part = head.subarray(0, budget);
+        if (part.length === head.length) queue.shift();
+        else queue[0] = head.subarray(part.length);
+        queued -= part.length;
+        budget -= part.length;
+        taken += part.toString('utf8');
+      }
+      let split = taken.indexOf('\n\n');
+      while (split !== -1) {
+        const data = taken.slice(0, split).split('\n').find(line => line.startsWith('data: '));
+        if (data !== undefined) frames.push(JSON.parse(data.slice(6)) as ConversationStreamEvent);
+        taken = taken.slice(split + 2);
+        split = taken.indexOf('\n\n');
+      }
+    }, 10);
+    res.on('close', () => clearInterval(timer));
+    return { frames, queued: () => queued, destroyed: () => res.destroyed };
+  }
+
+  /** The largest live card, its text at the cap. */
+  const largest = (n: number): ConversationLiveEvent => ({
+    type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: n * 50,
+    text: `${String(n).padStart(6, '0')} ${'w'.repeat(LIVE_TEXT_CAP_BYTES - 8)}`,
+  });
+  /** A reply of about 2 KiB: 300 of them make a window at its byte bound, as the reporter's agent's did. */
+  const longReply = (n: number | string) => ({ ...reply(n), message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n} ${'r'.repeat(2200)}` }] } });
+
+  function cardStreams(extra: { nudgeMs?: number } = {}): { send: (event: ConversationLiveEvent | ConversationLiveEndEvent) => void } {
+    const sinks = new Set<(event: ConversationLiveEvent | ConversationLiveEndEvent) => void>();
+    serve(buildDeps({ ...extra, live: { attach: (_agent, send) => { sinks.add(send); return { recorded: () => {}, ready: () => {}, detach: () => { sinks.delete(send); } }; } } }));
+    return { send: event => { for (const sink of sinks) sink(event); } };
+  }
+
+  it('a road slower than the cards still gets each window whole: the page reaches the record\'s end, its cursor moving', async () => {
+    const cards = cardStreams();
+    const start: object[] = [];
+    for (let n = 0; n < 400; n += 1) start.push(prompt(n), longReply(n));
+    writeRecord(SESSION, lines(...start));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    // The page: reconnects by cursor 50 ms after Tower ends a stream, as the page does (it backs off more).
+    const RATE = 400 * 1024;
+    let cursor: string | undefined;
+    let held: string[] = [];
+    const cursors: Array<string | undefined> = [];
+    let roadOf: Road | null = null;
+    let consumed = 0;
+    let stopped = false;
+    const connect = (): void => {
+      if (stopped) return;
+      cursors.push(cursor);
+      shapeResponse = res => {
+        roadOf = road(res, () => RATE);
+        consumed = 0;
+        res.on('close', () => setTimeout(connect, 50));
+      };
+      http.get(`${base}${streamPath('t-main', cursor)}`, answer => answer.resume()).on('error', () => {});
+    };
+    const readPage = setInterval(() => {
+      const frames = roadOf?.frames ?? [];
+      for (; consumed < frames.length; consumed += 1) {
+        const event = frames[consumed];
+        if (event.type !== 'entries') continue;
+        if (event.initial) held = [];
+        held.push(...uuids(event));
+        cursor = event.cursor;
+      }
+    }, 10);
+    connect();
+    // The agent writes: the largest card every 50 ms (about 1.3 MB/s, past what the road takes), and a
+    // reply every 200 ms. Before the fix C·W/R = 1.3 MB/s × 640 KB / 400 KB/s, past 1 MiB: every window
+    // was cut before it was out, and the page never had one.
+    let n = 0;
+    const cardTimer = setInterval(() => cards.send(largest(n++)), 50);
+    for (let k = 0; k < 15; k += 1) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      appendFileSync(recordPath(SESSION), lines(prompt(`late-${k}`), longReply(`late-${k}`)));
+    }
+    // The cards go on while the page catches up, as they did for the reporter's agent.
+    const reached = await waitUntil(() => held.at(-1) === 'r-late-14', 10_000);
+    clearInterval(cardTimer);
+    stopped = true;
+    clearInterval(readPage);
+    expect(reached).toBe(true);
+    expect(cursor).toBeDefined();
+    // Not ended for the cards: at most for what was recorded, and never with no window taken.
+    expect(cursors.length).toBeLessThanOrEqual(2);
+  }, 30_000);
+
+  it('a card held while the queue is not empty: only its newest version goes, and it goes just before the card\'s end', async () => {
+    const cards = cardStreams();
+    writeRecord(SESSION, lines(prompt(1), longReply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    let rate = 0;
+    let roadOf: Road | null = null;
+    shapeResponse = res => { roadOf = road(res, () => rate); };
+    http.get(`${base}${streamPath('t-main')}`, answer => answer.resume()).on('error', () => {});
+    expect(await waitUntil(() => roadOf !== null && roadOf.queued() > 0)).toBe(true);
+    // The road has taken nothing: the opening is queued, and every card's version after it is held.
+    for (let k = 0; k < 5; k += 1) {
+      cards.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: k, text: `version ${k}` });
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    cards.send({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: 'r-1' } as ConversationLiveEndEvent);
+    rate = 10 * 1024 * 1024;
+    expect(await waitUntil(() => roadOf!.frames.some(event => event.type === 'live-end'))).toBe(true);
+    const cardEvents = roadOf!.frames.filter(event => event.type === 'live' || event.type === 'live-end');
+    expect(cardEvents).toEqual([
+      { type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 4, text: 'version 4' },
+      { type: 'live-end', id: 'card-1', reason: 'not-recorded', after: 'r-1' },
+    ]);
+  });
+
+  it('a held card whose queue empties before Tower looks again: its next version is written once, the held one never', async () => {
+    // Tower looks at the queue only every nudge; here never, so the queue empties between two looks.
+    const cards = cardStreams({ nudgeMs: 60_000 });
+    writeRecord(SESSION, lines(prompt(1), longReply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    let rate = 0;
+    let roadOf: Road | null = null;
+    shapeResponse = res => { roadOf = road(res, () => rate); };
+    http.get(`${base}${streamPath('t-main')}`, answer => answer.resume()).on('error', () => {});
+    expect(await waitUntil(() => roadOf !== null && roadOf.queued() > 0)).toBe(true);
+    cards.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 1, text: 'held version' });
+    rate = 10 * 1024 * 1024;
+    expect(await waitUntil(() => roadOf!.queued() === 0)).toBe(true);
+    cards.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 2, text: 'next version' });
+    expect(await waitUntil(() => roadOf!.frames.some(event => event.type === 'live'))).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(roadOf!.frames.filter(event => event.type === 'live')).toEqual([
+      { type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 2, text: 'next version' },
+    ]);
+  });
+
+  it(`a road that takes no byte for the stall time is ended (CONVERSATION_STREAM_STALL_MS); a slow one that moves is not`, async () => {
+    serve(buildDeps({ stallMs: 400 }));
+    writeRecord(SESSION, lines(prompt(1), longReply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    // A slow road: 2 KB a second, so the opening takes seconds; it moves, so it stays.
+    let slow: Road | null = null;
+    shapeResponse = res => { slow = road(res, () => 2 * 1024); };
+    http.get(`${base}${streamPath('t-main')}`, answer => answer.resume()).on('error', () => {});
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    expect(slow!.queued()).toBeGreaterThan(0);
+    expect(slow!.destroyed()).toBe(false);
+    // A stopped road: nothing taken at all. Ended within the stall time and a check, said without text.
+    let stopped: Road | null = null;
+    shapeResponse = res => { stopped = road(res, () => 0); };
+    http.get(`${base}${streamPath('t-main', undefined)}`, answer => answer.resume()).on('error', () => {});
+    expect(await waitUntil(() => stopped?.destroyed() === true, 2000)).toBe(true);
+    const ended = logs.filter(line => line.includes('took none'));
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatch(/its page took none of the \d+ bytes queued for \d+ s; the page reconnects by cursor/);
+    expect(ended[0]).not.toMatch(/Reply|Prompt|rrr/);
+    expect(slow!.destroyed()).toBe(false);
   });
 });
 

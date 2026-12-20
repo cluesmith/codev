@@ -108,3 +108,27 @@ for (const viewport of [PHONE, DESKTOP]) {
     }
   });
 }
+
+// Issue #2508: a stream whose frames the page cannot read (the window cut short on the road) is never
+// read past: the page rejoins with backoff, says in the header that it is behind after three such tries,
+// and takes that back once a stream reads whole again.
+test(`issue #2508: an unreadable stream is said in the header, and goes once a stream reads whole (${PHONE.name})`, async ({ browser }) => {
+  test.setTimeout(90_000);
+  resetFixtures();
+  const driver = await FixtureDriver.create(browser, PHONE);
+  try {
+    await driver.open([prompt('Before the road broke')]);
+    const status = driver.page.locator('.cv-stream-status');
+    await expect(status).toHaveText('');
+    // Four streams in a row get their window cut short; the fifth is whole.
+    await driver.damageStreams(4);
+    await driver.dropStream(0);
+    await expect(status).toHaveText('Behind: the conversation stream could not be read. Reload the page.', { timeout: 20_000 });
+    await expect(driver.page.getByText('Before the road broke')).toBeVisible();
+    if (process.env.ISSUE_2508_SHOT !== undefined) await driver.page.screenshot({ path: process.env.ISSUE_2508_SHOT });
+    await expect(status).toHaveText('', { timeout: 40_000 });
+    await expect(driver.page.getByText('Before the road broke')).toBeVisible();
+  } finally {
+    await driver.close();
+  }
+});

@@ -14,7 +14,8 @@ import {
   SILENCE_MS,
   STALE_CARD_MS,
   STEADY_MS,
-  parseFrame,
+  UNREADABLE_AFTER,
+  readFrame,
   type ConversationFeed,
   type StreamDeps,
 } from '../../src/conversation/streams.js';
@@ -28,6 +29,8 @@ interface Request {
   headers: Record<string, string>;
   aborted: boolean;
   push(...events: ConversationStreamEvent[]): void;
+  /** Bytes as the road hands them to the page, whatever they hold. */
+  pushRaw(text: string): void;
   end(): void;
 }
 
@@ -52,6 +55,7 @@ function fakeFetch(url: string, init: RequestInit): Promise<Response> {
     push: (...events) => {
       for (const event of events) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
     },
+    pushRaw: text => controller.enqueue(encoder.encode(text)),
     end: () => controller.close(),
   };
   init.signal?.addEventListener('abort', () => {
@@ -577,12 +581,115 @@ describe('"Show earlier" (R5.11, R3.6)', () => {
 });
 
 describe('frames', () => {
-  it('reads one JSON data line or several; anything else is not an event', () => {
-    expect(parseFrame('data: {"type":"ping"}')).toEqual({ type: 'ping' });
-    expect(parseFrame('id: 4\ndata: {"type":\ndata: "ping"}')).toEqual({ type: 'ping' });
-    expect(parseFrame(': comment')).toBeNull();
-    expect(parseFrame('data: not json')).toBeNull();
-    expect(parseFrame('data: {"no":"type"}')).toBeNull();
+  it('reads one JSON data line or several; a comment is no event; data that is not one event is damaged', () => {
+    expect(readFrame('data: {"type":"ping"}')).toEqual({ event: { type: 'ping' } });
+    expect(readFrame('id: 4\ndata: {"type":\ndata: "ping"}')).toEqual({ event: { type: 'ping' } });
+    expect(readFrame(': comment')).toBeNull();
+    expect(readFrame('data: not json')).toEqual({ damaged: { chars: 14, type: null } });
+    expect(readFrame('data: {"no":"type"}')).toEqual({ damaged: { chars: 19, type: null } });
+    // Cut short: the type is named when the data starts with it, and nothing else of it is kept.
+    expect(readFrame('data: {"type":"entries","entries":[{"uuid":"secret-text')).toEqual({ damaged: { chars: 55, type: 'entries' } });
+  });
+});
+
+describe('a frame the page cannot read (issue #2508)', () => {
+  /** A window frame cut short by the road, and the next frame run into it: one frame, not one event. */
+  function cutShort(event: ConversationStreamEvent): string {
+    const whole = `data: ${JSON.stringify(event)}`;
+    return whole.slice(0, Math.floor(whole.length / 2));
+  }
+
+  let warnings: string[];
+  beforeEach(() => {
+    warnings = [];
+    vi.spyOn(console, 'warn').mockImplementation((message: string) => { warnings.push(message); });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('a window frame cut short ends the connection; the page rejoins by its cursor and takes the window then', async () => {
+    const old = prompt('held before');
+    const { feed, request } = await opened('t-1', 'right', [old], 'c1');
+    request.end();
+    await vi.advanceTimersByTimeAsync(1000);
+    const rejoin = requests[1];
+    expect(rejoin.url).toContain('after=c1');
+    const latest = [prompt('newest one'), prompt('newest two')];
+    // The rejoin's answer: its window cut short, the next frame run into it.
+    rejoin.pushRaw(`data: ${JSON.stringify(hello())}\n\ndata: ${JSON.stringify(session())}\n\n`);
+    rejoin.pushRaw(`${cutShort({ type: 'reset', sessionId: 's1', reason: 'cursor-stale' })}${cutShort(windowOf(latest, 'c9'))}\n\n`);
+    await settle();
+    expect(rejoin.aborted).toBe(true);
+    expect(uuids(feed)).toEqual([old.uuid]);
+    expect(feed.snapshot().status).toBe('reconnecting');
+    // Said with sizes and the type only, never the text.
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/t-1: a stream frame of \d+ characters could not be read \(event reset\); rejoining by cursor/);
+    expect(warnings[0]).not.toMatch(/newest|held before/);
+    // The next try (backoff doubled: that one dropped soon after its hello) still resumes after c1.
+    await vi.advanceTimersByTimeAsync(2000);
+    const again = requests[2];
+    expect(again.url).toContain('after=c1');
+    again.push(hello(), session(), { type: 'reset', sessionId: 's1', reason: 'cursor-stale' }, windowOf(latest, 'c9'));
+    await settle();
+    expect(uuids(feed)).toEqual(latest.map(entry => entry.uuid));
+    expect(feed.snapshot().unreadable).toBe(false);
+  });
+
+  it('nothing after a damaged frame goes in: a state past a lost entries frame is not applied before the rejoin', async () => {
+    const { feed, request } = await opened('t-1', 'right', [prompt('one')], 'c1');
+    request.push({ type: 'state', activity: 'idle', needsInput: null, since: 1, turnStart: null } as ConversationStreamEvent);
+    await settle();
+    const lost = more([prompt('two')], 'c2');
+    // In one chunk, as a proxy that enqueues at once hands it: the damaged entries frame, then good small frames.
+    request.pushRaw(`${cutShort(lost)}\n\ndata: ${JSON.stringify({ type: 'state', activity: 'working', needsInput: null, since: 2, turnStart: 2 })}\n\ndata: ${JSON.stringify(more([prompt('three')], 'c3'))}\n\n`);
+    await settle();
+    expect(request.aborted).toBe(true);
+    expect(feed.snapshot().agentState?.activity).toBe('idle');
+    expect(feed.snapshot().entries).toHaveLength(1);
+    expect(feed.snapshot().status).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(requests[1].url).toContain('after=c1');
+  });
+
+  it(`the same damage on every rejoin: backoff, not a tight loop, and after ${UNREADABLE_AFTER} tries the feed is unreadable until entries are read`, async () => {
+    const { feed, request } = await opened('t-1', 'right', [prompt('one')], 'c1');
+    const damaged = () => cutShort(more([prompt('lost')], 'c2'));
+    request.pushRaw(`${damaged()}\n\n`);
+    await settle();
+    const delays: number[] = [];
+    for (let attempt = 1; attempt < UNREADABLE_AFTER + 2; attempt += 1) {
+      expect(feed.snapshot().unreadable).toBe(attempt >= UNREADABLE_AFTER);
+      delays.push(feed.snapshot().retryAt! - Date.now());
+      await vi.advanceTimersByTimeAsync(feed.snapshot().retryAt! - Date.now());
+      const next = requests[requests.length - 1];
+      expect(next.url).toContain('after=c1');
+      next.push(hello(), session());
+      next.pushRaw(`${damaged()}\n\n`);
+      await settle();
+    }
+    expect(feed.snapshot().unreadable).toBe(true);
+    expect(delays).toEqual([1000, 2000, 4000, 8000]);
+    expect(warnings).toHaveLength(UNREADABLE_AFTER + 2);
+    // Entries read again take it back.
+    await vi.advanceTimersByTimeAsync(feed.snapshot().retryAt! - Date.now());
+    requests[requests.length - 1].push(hello(), session(), more([prompt('two')], 'c2'));
+    await settle();
+    expect(feed.snapshot().unreadable).toBe(false);
+    expect(feed.snapshot().entries).toHaveLength(2);
+  });
+
+  it('the healthy path is unchanged: comments and events the page does not know are no damage', async () => {
+    const { feed, request } = await opened('t-1', 'right', [prompt('one')], 'c1');
+    request.pushRaw(':\n\n');
+    request.push({ type: 'some-later-event' } as unknown as ConversationStreamEvent, more([prompt('two')], 'c2'));
+    await settle();
+    expect(request.aborted).toBe(false);
+    expect(feed.snapshot().status).toBe('live');
+    expect(feed.snapshot().entries).toHaveLength(2);
+    expect(feed.snapshot().unreadable).toBe(false);
+    expect(warnings).toEqual([]);
   });
 });
 

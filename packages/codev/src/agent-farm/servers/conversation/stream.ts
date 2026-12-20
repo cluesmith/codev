@@ -42,6 +42,7 @@ import {
   type ConversationAgent,
   type ConversationEntry,
   type ConversationHelloEvent,
+  type ConversationLiveEvent,
   type ConversationReporterCase,
   type ConversationStreamEvent,
   type ConversationUnsupportedReason,
@@ -81,6 +82,17 @@ export const CONVERSATION_STREAM_CAP = 64;
  * it held is freed (ending it would wait for the page to read it), and logs why. The page reconnects by
  * cursor (R3.7) and is sent its open cards whole. A stream that keeps stalling keeps being ended.
  *
+ * Live cards are not what fills it (issue #2508). A card is whole by design, each `live` replacing the
+ * last, so while the queue holds anything a card's newer versions replace the one held, and the newest
+ * goes out once the queue is empty (looked at every `CONVERSATION_NUDGE_MS`), or just before that card's
+ * `live-end`. (Not Node's `drain`: a response whose socket took a write whole can keep
+ * `writableNeedDrain` set, with nothing queued, and never emit `drain` again.) Entries and state are
+ * written as before. Before, every version was queued: cards come at up to about 130 KB/s (64 KiB twice
+ * a second), behind a window of some 660 KB. With W the window, C the card bytes a second and R what the
+ * road takes a second, the queue passed 1 MiB before the window was out whenever C·W/R > 1 MiB (R under
+ * about 80 KB/s at full card rate). The stream was ended mid-window, the page kept its cursor, rejoined,
+ * was sent the same window, and was ended again, for as long as the agent wrote cards.
+ *
  * A window (the opening send, or a reset's) is allowed on top while it is still in the queue, and only
  * then: an entry is never split and prompt and reply text are not cut, so a window can pass any fixed
  * bound, and counting it would end a slow page's stream on every reconnect. The first check that finds
@@ -96,6 +108,17 @@ export const CONVERSATION_STREAM_QUEUE_BYTES = 1024 * 1024;
 
 /** How often a stream sends `ping`. */
 export const CONVERSATION_PING_MS = 15_000;
+
+/**
+ * A stream whose queue has taken no byte at all for this long, with bytes waiting, is ended (issue #2508):
+ * no road that still moves looks like that. Tower's tunnel pings its WebSocket every 30 s and closes it
+ * when no pong comes within 10 s (`tunnel-client.ts`: 40 s), and the page takes a stream it has heard
+ * nothing on for 45 s as dropped and opens another (`SILENCE_MS`, apps/web). By 60 s both ends of the
+ * road have given it up. A slow road that moves any byte is never ended by this, only a stopped one:
+ * since live cards no longer fill the queue, the 1 MiB bound alone no longer ends a page that reads
+ * nothing, and this frees its place under `CONVERSATION_STREAM_CAP`.
+ */
+export const CONVERSATION_STREAM_STALL_MS = 60_000;
 
 /**
  * How long after its last frame a stream sends an SSE comment (`:`), which the page ignores. WebKit holds
@@ -137,6 +160,8 @@ export interface ConversationDeps {
   isVerified?: (version: string | undefined) => boolean;
   pingMs?: number;
   sessionCheckMs?: number;
+  /** `CONVERSATION_STREAM_STALL_MS` by default; checked a quarter of it apart. */
+  stallMs?: number;
   /** `CONVERSATION_NUDGE_MS` by default. */
   nudgeMs?: number;
   /** The most streams held open at once; `CONVERSATION_STREAM_CAP` by default. */
@@ -311,6 +336,17 @@ class ConversationStream {
   private checkTimer: NodeJS.Timeout | null = null;
   private nudgeTimer: NodeJS.Timeout | null = null;
   private live: LiveAttachment | null = null;
+  /** While a window is written: its cards go with it, never held. */
+  private inWindow = false;
+  /** The newest version of each card not written while the queue had not drained, in the order they began. */
+  private readonly heldCards = new Map<string, ConversationLiveEvent>();
+  private cardCheck: NodeJS.Timeout | null = null;
+  /** Bytes of frames and comments written; less what is queued, what the queue has taken. */
+  private written = 0;
+  /** The most the queue had taken at the last check, and since when it has taken nothing more. */
+  private taken = 0;
+  private stillSince = 0;
+  private stallTimer: NodeJS.Timeout | null = null;
   /** Bytes of the stream's last window, while it may still be in the queue (`CONVERSATION_STREAM_QUEUE_BYTES`). */
   private windowBytes = 0;
   /** While a window is written: its bytes so far. */
@@ -393,6 +429,10 @@ class ConversationStream {
       this.pingTimer.unref();
       this.checkTimer = setInterval(() => this.queueRefresh(), this.deps.sessionCheckMs ?? CONVERSATION_SESSION_CHECK_MS);
       this.checkTimer.unref();
+      this.stillSince = Date.now();
+      const stallMs = this.deps.stallMs ?? CONVERSATION_STREAM_STALL_MS;
+      this.stallTimer = setInterval(() => this.checkProgress(stallMs), stallMs / 4);
+      this.stallTimer.unref();
     });
   }
 
@@ -495,6 +535,8 @@ class ConversationStream {
       this.dropRecord();
       this.sessionId = sessionId;
       this.knownVersion = undefined;
+      // The page drops the old session's cards (R6.9): none held for it goes out after.
+      this.heldCards.clear();
     }
     this.holding = true;
     const attached = await this.attachSession(sessionId, undefined);
@@ -712,6 +754,67 @@ class ConversationStream {
    */
   private write(event: ConversationStreamEvent): void {
     if (this.closed || this.res.writableEnded || this.res.destroyed) return;
+    if (event.type === 'live' && !this.inWindow) {
+      // Issue #2508: a page whose queue holds anything is sent only a card's newest version, once it is empty.
+      // Held first either way, so a stale version of this card is replaced, never written before it.
+      this.heldCards.set(event.id, event);
+      if (this.res.writableLength > 0) this.awaitEmptyQueue();
+      else this.flushCards();
+      return;
+    } else if (event.type === 'live-end') {
+      // A held card's newest version goes before its end, so a frozen card freezes what it last showed.
+      const held = this.heldCards.get(event.id);
+      if (held !== undefined) {
+        this.heldCards.delete(event.id);
+        this.writeFrame(held);
+      }
+    }
+    this.writeFrame(event);
+  }
+
+  /** Write the cards held while the queue had not drained, in the order they began. */
+  private flushCards(): void {
+    const held = [...this.heldCards.values()];
+    this.heldCards.clear();
+    for (const card of held) this.writeFrame(card);
+  }
+
+  /** Look again every `CONVERSATION_NUDGE_MS` until the queue is empty, then write the held cards. */
+  private awaitEmptyQueue(): void {
+    if (this.cardCheck !== null) return;
+    this.cardCheck = setTimeout(() => {
+      this.cardCheck = null;
+      if (this.closed || this.heldCards.size === 0) return;
+      if (this.res.writableLength > 0) this.awaitEmptyQueue();
+      else this.flushCards();
+    }, this.deps.nudgeMs ?? CONVERSATION_NUDGE_MS);
+    this.cardCheck.unref();
+  }
+
+  /**
+   * Issue #2508: the queue has taken no byte for `stallMs`, with bytes waiting: the road has stopped,
+   * not slowed. The stream is ended and its response destroyed, and the reason logged, without text.
+   */
+  private checkProgress(stallMs: number): void {
+    if (this.closed || this.res.destroyed) return;
+    const queued = this.res.writableLength;
+    const taken = this.written - queued;
+    const now = Date.now();
+    if (queued === 0 || taken > this.taken) {
+      this.taken = Math.max(this.taken, taken);
+      this.stillSince = now;
+      return;
+    }
+    if (now - this.stillSince < stallMs) return;
+    this.deps.log('WARN', `conversation: ended a stream of ${this.agent.kind} ${this.agent.id}: its page took none of the ${queued} bytes queued for ${Math.round((now - this.stillSince) / 1000)} s; the page reconnects by cursor`);
+    this.deps.counters.streamsEndedUnread += 1;
+    this.close();
+    this.res.destroy();
+  }
+
+  /** One frame to the response (see `write`). */
+  private writeFrame(event: ConversationStreamEvent): void {
+    if (this.closed || this.res.writableEnded || this.res.destroyed) return;
     if (this.res.writableCorked === 0) {
       // A tick's first write: what earlier ticks queued is checked; this tick's frames go together.
       if (this.overQueued()) return;
@@ -719,14 +822,19 @@ class ConversationStream {
       process.nextTick(() => this.uncork());
     }
     const frame = eventFrame(event);
-    if (this.windowing !== null) this.windowing += Buffer.byteLength(frame);
+    const bytes = Buffer.byteLength(frame);
+    if (this.windowing !== null) this.windowing += bytes;
+    this.written += bytes;
     this.res.write(frame);
     if (this.nudgeTimer !== null) {
       this.nudgeTimer.refresh();
     } else {
       this.nudgeTimer = setTimeout(() => {
         this.nudgeTimer = null;
-        if (!this.closed && !this.res.writableEnded && !this.res.destroyed && !this.overQueued()) this.res.write(':\n\n');
+        if (!this.closed && !this.res.writableEnded && !this.res.destroyed && !this.overQueued()) {
+          this.written += 3;
+          this.res.write(':\n\n');
+        }
       }, this.deps.nudgeMs ?? CONVERSATION_NUDGE_MS);
       this.nudgeTimer.unref();
     }
@@ -737,9 +845,11 @@ class ConversationStream {
   /** Write a window (`send`), and keep its size: the queue's bound does not count it. */
   private asWindow(send: () => void): void {
     this.windowing = 0;
+    this.inWindow = true;
     try {
       send();
     } finally {
+      this.inWindow = false;
       this.windowBytes = this.windowing;
       this.windowing = null;
     }
@@ -791,8 +901,13 @@ class ConversationStream {
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     if (this.checkTimer !== null) clearInterval(this.checkTimer);
     if (this.nudgeTimer !== null) clearTimeout(this.nudgeTimer);
+    if (this.stallTimer !== null) clearInterval(this.stallTimer);
+    if (this.cardCheck !== null) clearTimeout(this.cardCheck);
+    this.cardCheck = null;
     this.pingTimer = null;
     this.checkTimer = null;
+    this.stallTimer = null;
+    this.heldCards.clear();
     this.nudgeTimer = null;
     this.live?.detach();
     this.live = null;

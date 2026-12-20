@@ -13,7 +13,7 @@ export interface ConversationCounters {
   mirrorReads: number;
   /** Conversation streams opened (those that passed `hello` as supported). */
   streamsOpened: number;
-  /** Streams Tower ended because their page left too much unread (`CONVERSATION_STREAM_QUEUE_BYTES`). */
+  /** Streams Tower ended unread: their page left too much unread (`CONVERSATION_STREAM_QUEUE_BYTES`), or took no byte of what was queued for `CONVERSATION_STREAM_STALL_MS` (issue #2508); the log line says which. */
   streamsEndedUnread: number;
   /** Record paths refused by their harness's check (for Claude Code, R3.1's), reported or found, by reason. */
   recordsRejected: Map<string, number>;
