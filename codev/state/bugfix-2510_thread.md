@@ -41,3 +41,8 @@
   imports namesAccountDialog, so it ran on the unfixed code. "Never silently" is bounded to a dialog the gate still
   names `choice`; the PR title and body say so.
 - Architect change 1: waiting for task-lfVM's capture of the real 2.1.353 confirming screen before the one push.
+- Confirming screen captured by task-lfVM (second throwaway run, choice taken by hand): ▔ top rule again, same words,
+  "Go Back" preselected, footer `enter to confirm · esc to cancel`. Copied as
+  `fixtures/dialogs/claude-account-confirm-2.1.353-200x40.rows.txt`. It reads exact with the fix; an end-to-end test
+  drives both captured screens through the stand-in (Down×3, Enter, Up from "Go Back", Enter → closed). With RULE
+  reverted, 5 of the 15 tests fail, these among them. Then the one push.
