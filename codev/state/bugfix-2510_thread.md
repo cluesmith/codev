@@ -1,0 +1,18 @@
+# bugfix-2510 thread
+
+## 2026-12-20 — investigate + fix
+
+- Root cause, confirmed: `RULE` in `packages/codev/src/agent-farm/servers/first-run-screens.ts` was `/^─{10,}$/`
+  (U+2500, from the 2.1.340 recording). Claude Code 2.1.353 draws the dialog's top edge as `▔` (U+2594), so
+  `dialogAtBottom` found no top rule, the heading read empty, and `recognizeDialog` said `choice`. The account-dialog
+  check only acts on `account`, and said nothing for `choice` unless it was the #2382 confirming screen.
+- Reproduced with task-lfVM's scrubbed capture (200x40, placeholder addresses), copied as
+  `__tests__/fixtures/dialogs/claude-account-dialog-2.1.353-200x40.rows.txt`: before the fix 5 of the 8 new tests
+  failed (`expected 'choice' to be 'account'`), after it all pass.
+- Fix: `RULE` accepts `─` or `▔` runs. The confirming screen goes through the same `dialogAtBottom`, so it is covered
+  by the same change (tested on the stand-in with a `▔` rule; the real one was never captured).
+- Not silent: new `namesAccountDialog()`. With the setting on, a `choice` dialog whose last 20 lines above the footer
+  carry "belongs to another account", or both "Exit Claude Code" and "Change login", gets one WARN log line and one
+  notice per appearance (reset when the input box is read again). No keys, no account named.
+- Process slip, mine: I wrote the test and fix before running `porch done` on investigate. Reported it in the PR.
+- No Tower restart, no account switch: unit tests and fixtures only, per the architect.
