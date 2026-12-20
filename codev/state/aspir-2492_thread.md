@@ -43,3 +43,7 @@
   Mutation check: dropping either fix fails exactly its own case at both widths. With every stopper removed, only the press case fails: React Aria's row already stops non-Tab keys from children, so for keys the stoppers are a second guard.
 - Spec wording: it says Tab goes on from the content "then the next row". In a treegrid only one row is a tab stop, so Tab leaves the tree and the arrows reach the next row. That was already true of every row's controls. The test asserts what the browser does, and the review names the difference.
 - Docs: arch.md (`/api/machine/agents` row: the fields and their per-path rule; porch `phase_since` under status.yaml; tree hooks, LiveSession and the slot's key/press rules after the Attention-tab StuckSession note), plus one clause in `resources/commands/agent-farm.md`, the same in codev/ and codev-skeleton/.
+
+## Review (2026-12-20)
+- Context refresh at the review boundary; resumed from the state file.
+- Review written; one cold lesson (Testing: React Aria slot needs a browser check for Tab and blank-area presses). No hot-tier changes. Gemini gave no output in spec or plan rounds.
