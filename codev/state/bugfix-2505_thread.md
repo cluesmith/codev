@@ -44,3 +44,7 @@
   owner notice is unchanged).
 - Comment-only answers for the 3 x escalation vs 150 s ordering (only with escalationSeconds < 50) and
   for adoptedAt vs a lastDataAt from the process's clock.
+- Architect relayed a Codex integration finding (REQUEST_CHANGES): output in the adopt's own millisecond
+  was not seen as a draw (`lastDataAt > adoptedAt`). Now `PtySession.drawnSinceAdopt`, cleared at the
+  adopt and set in `emitOutput`; new seam test for the same-millisecond draw fails with the old
+  comparison and passes with the flag. CMAP re-run on the new head.
