@@ -22,6 +22,7 @@ import { dialogGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { CLAUDE_ACCOUNT_DIALOG_CHOICE, type ClaudeAccountDialogSetting } from '../../../lib/config.js';
 import { boxSession, readBox } from '../conversation/input/composer.js';
 import { CLAUDE_INPUT } from '../conversation/input/profiles.js';
+import { namesAccountDialog } from '../first-run-screens.js';
 import { lockedAccountConfirm, lockedAccountDialog, peekRecognisedScreen } from '../recognised-screen.js';
 import { screenLines } from '../render-gate.js';
 import { answerAccountDialog, type Answer, type AnswerClock, type AnswerProgress, type DialogTerminal, type LeaveReason } from './answer.js';
@@ -39,6 +40,11 @@ const DIALOG = dialogGateDetail('account');
 /** How the gate names Claude Code's confirming screen after the dialog: a dialog of no known kind. */
 const CHOICE = dialogGateDetail('choice');
 const NOTICE = 'account-dialog';
+/** Issue #2510: what is said of a dialog in the account dialog's words that is not drawn as Codev knows it. */
+const UNKNOWN_LOOK =
+  "it shows the account dialog's words, but not drawn as Codev knows it (Claude Code may have changed how it looks), so Tower does not answer it";
+/** The harness whose account dialog this answers, as the render gate's profile names it. */
+const CLAUDE_APP = 'claude';
 const TITLE = "Claude Code's account dialog";
 
 type LogFn = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
@@ -188,6 +194,14 @@ export class AccountDialogCheck {
       if (shown === CHOICE && !seen.finished && typeof lockedAccountConfirm(session, agent) === 'object') {
         this.seen.set(id, seen);
         this.say(terminal, seen, 'it is at the confirming screen after the dialog, which Tower answers only right after its own choice in the dialog');
+      } else if (shown === CHOICE && !seen.finished && this.namesDialog(terminal)) {
+        // Issue #2510: a dialog Claude Code has redrawn is not skipped without a word.
+        this.seen.set(id, seen);
+        if (seen.said !== UNKNOWN_LOOK) {
+          this.say(terminal, seen, UNKNOWN_LOOK, 'WARN');
+          // Into the check's one notice ({@link tell}), with every other terminal's.
+          return { closed: false, words: "what reads as Claude Code's account dialog is not drawn as Codev knows it, so Tower did not answer it; please answer it in its terminal" };
+        }
       }
       return null;
     }
@@ -293,11 +307,17 @@ export class AccountDialogCheck {
     this.forget(seen);
   }
 
+  /** Whether the terminal shows a dialog of no known kind in the account dialog's words (Issue #2510). */
+  private namesDialog(terminal: DialogTerminal): boolean {
+    const view = terminal.session.gateScreen?.peek();
+    return view ? namesAccountDialog(CLAUDE_APP, screenLines(view.term, view.rows).join('\n')) : false;
+  }
+
   /** Why a dialog is left, once for as long as the reason stays the same. */
-  private say(terminal: DialogTerminal, seen: Seen, reason: string): void {
+  private say(terminal: DialogTerminal, seen: Seen, reason: string, level: 'INFO' | 'WARN' = 'INFO'): void {
     if (seen.said === reason) return;
     seen.said = reason;
-    this.deps.log('INFO', `Claude Code's account dialog in ${terminal.label} (terminal ${terminal.id}) is left to a person: ${reason}`);
+    this.deps.log(level, `Claude Code's account dialog in ${terminal.label} (terminal ${terminal.id}) is left to a person: ${reason}`);
   }
 
   private recordComeBack(terminal: DialogTerminal): void {
