@@ -173,6 +173,11 @@ export class FixtureDriver implements ConversationDriver {
     await stub(this.page, 'POST', `__stub/conversation/${this.id}/drop`, { ms });
   }
 
+  /** Issue #2508: the next `count` streams that open get their window cut short (the stub only). */
+  async damageStreams(count: number): Promise<void> {
+    await stub(this.page, 'POST', `__stub/conversation/${this.id}/damage`, { count });
+  }
+
   async reload(): Promise<void> {
     await this.page.reload();
     await this.waitForNewest();

@@ -34,6 +34,9 @@
  *   every open live card (after its window) and then the state; `live-end recorded` closes a card; `session` with `recordFound: true` makes the record found, and is followed by its
  *   window;
  * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`;
+ * - `POST __stub/conversation/<id>/damage` `{ count }`: the next `count` streams that open are sent their
+ *   window cut short, run into the next frame, then the state, as a road that cut a large frame might
+ *   hand them (issue #2508); later streams are whole again;
  * - `GET __stub/streams`: `{ open, opened }`, the conversation streams this context holds open now, and
  *   the requests for one it has made;
  * - `GET __stub/paste-image`: `{ uploads }`, the uploads sent, in order, each `{ type, status, path, bytes }`;
@@ -87,6 +90,8 @@ interface StubConversation {
   /** What `hello` says of the program's version. */
   version: string;
   verified: boolean;
+  /** Issue #2508: how many streams that open still get their window cut short. */
+  damageNext: number;
 }
 
 const conversations = new Map<string, StubConversation>();
@@ -250,7 +255,12 @@ function openStream(tower: StubTower, conversation: StubConversation, id: string
     ...(conversation.undetermined && !conversation.recordFound ? { undetermined: true as const } : {}),
     ...(conversation.reporter !== null && !conversation.recordFound ? { reporter: conversation.reporter } : {}),
   });
-  if (conversation.recordFound) sendWindow(res, conversation, after);
+  if (conversation.recordFound && conversation.damageNext > 0) {
+    conversation.damageNext -= 1;
+    // The window cut short and run into the state: one frame that is not one event.
+    const whole = JSON.stringify({ type: 'entries', sessionId: conversation.sessionId, entries: conversation.entries, initial: true, cursor: String(conversation.entries.length), earliest: '0', hasEarlier: false });
+    res.write(`data: ${whole.slice(0, Math.floor(whole.length / 2))}\n\n`);
+  } else if (conversation.recordFound) sendWindow(res, conversation, after);
   // As Tower: the frozen cards, every open card after the window, then the state (`stream.ts`'s start).
   for (const card of conversation.frozen) for (const event of card) send(res, event);
   for (const card of conversation.live.values()) send(res, card);
@@ -416,7 +426,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     return true;
   }
 
-  const control = /^__stub\/conversation\/([^/]+)(?:\/(events|drop))?$/.exec(path);
+  const control = /^__stub\/conversation\/([^/]+)(?:\/(events|drop|damage))?$/.exec(path);
   if (control !== null) {
     const id = decodeURIComponent(control[1]);
     const body = await readJson(req) as {
@@ -429,6 +439,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       verified?: boolean;
       events?: ConversationStreamEvent[];
       ms?: number;
+      count?: number;
     };
     if (control[2] === undefined && method === 'PUT') {
       const previous = conversations.get(id);
@@ -446,6 +457,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         frozen: [],
         version: body.version ?? '2.1.340',
         verified: body.verified ?? true,
+        damageNext: 0,
       });
       json(res, 200, { ok: true });
       return true;
@@ -458,6 +470,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     if (control[2] === 'events' && method === 'POST') {
       pushEvents(conversation, body.events ?? []);
       json(res, 200, { ok: true, cursor: String(conversation.entries.length) });
+      return true;
+    }
+    if (control[2] === 'damage' && method === 'POST') {
+      conversation.damageNext = body.count ?? 0;
+      json(res, 200, { ok: true });
       return true;
     }
     if (control[2] === 'drop' && method === 'POST') {
