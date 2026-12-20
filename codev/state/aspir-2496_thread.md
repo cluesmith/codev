@@ -58,3 +58,4 @@
 - `show` (live thread and from the log) prints the ice lines under the heading; `history` prints them indented under each item line. An open record whose date has passed but has not been claimed yet prints as "Was on ice … (at its date)", since it no longer counts as on ice in any read.
 - `afx machine attention`: items on ice leave the count and are listed after the others under "On ice" ("until you say" / the date). `afx machine` itself already had the lower `openDecisions` from the tower phase.
 - Tests: additions to attention-cli.test.ts (12) and new spec-2496-cli-render.test.ts (7).
+- First `porch done` failed 4 tests (machine-commands, peer-reads-2449): the tower phase had put fixture item z-1 on ice, and the old render ignored it. Tests updated to the spec's output; the On ice rows now keep the item's recommended word, Impact line and first-seen time (00adb01c1). Second run: build 67 s, tests 467 s, passed.
