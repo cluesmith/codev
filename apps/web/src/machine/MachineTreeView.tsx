@@ -34,7 +34,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { FormEvent, ReactNode, SyntheticEvent } from 'react';
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, SyntheticEvent } from 'react';
 import { Button, Link, Tree, TreeItem, TreeItemContent } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import ChevronRight from 'lucide-react/icons/chevron-right';
@@ -171,6 +171,15 @@ function stopAtSlot(event: SyntheticEvent) {
 }
 
 /**
+ * Issue #2492: a key from inside a row's content goes no further, save Tab: the row hands Tab on as it
+ * does from its own controls, so Tab from the content's last stop leaves the tree, as it does from a
+ * closed row's last icon, rather than landing on the next row's links (the tree is one tab stop).
+ */
+function stopKeyAtSlot(event: ReactKeyboardEvent) {
+  if (event.key !== 'Tab') event.stopPropagation();
+}
+
+/**
  * Issue #2492: an architect's or builder's row with what its host gives for it: the action before the
  * row's open icons, and the content under the row's line, in the same cell, at full width. Rendered from
  * the row's `TreeItemContent`, so the hooks are asked only for a row that is drawn. With neither, the
@@ -213,8 +222,11 @@ function AgentRow({ agent, ctx, openIcons, children }: {
         <div
           id={slotId}
           className="codev-machine-agent-slot"
-          onKeyDown={stopAtSlot}
-          onKeyUp={stopAtSlot}
+          // A press on the content's own area focuses the content, not the row around it (the nearest
+          // focusable element the browser would otherwise give it to). Not a tab stop.
+          tabIndex={-1}
+          onKeyDown={stopKeyAtSlot}
+          onKeyUp={stopKeyAtSlot}
           onPointerDown={stopAtSlot}
           onPointerUp={stopAtSlot}
           onMouseDown={stopAtSlot}
@@ -631,7 +643,9 @@ export interface MachineTreeSectionProps {
   /**
    * Issue #2492: content of the host's under an architect's or builder's row, in its cell at full width,
    * while the host says it is open; null for none. Asked as `agentAction` is. Keys, presses and focus
-   * inside it do not reach the tree; content that takes Tab itself gives its own way out. A row the
+   * inside it do not reach the tree, save Tab, which moves on as from the row's own controls and leaves
+   * the tree after the content's last stop; a press on the content's own area focuses the content, not
+   * the row. Content that takes Tab itself gives its own way out. A row the
    * filter hides or whose parent closes takes its content down with it. Absent: nothing under any row.
    */
   agentContent?: (agent: MachineAgentRowRef) => ReactNode | null;

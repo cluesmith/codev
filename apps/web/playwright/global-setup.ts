@@ -9,7 +9,7 @@ import { chromium, type FullConfig } from '@playwright/test';
  * Playwright starts the webServer before global setup, so the pages are served here.
  */
 
-const FIXTURE_PAGES = ['terminal.html', 'conversation-pane.html', 'conversation.html'];
+const FIXTURE_PAGES = ['terminal.html', 'conversation-pane.html', 'conversation.html', 'machine-tree.html'];
 
 /** How long Vite's first compile may take: Playwright's own default bound on starting the webServer. */
 const FIRST_COMPILE_MS = 60_000;
