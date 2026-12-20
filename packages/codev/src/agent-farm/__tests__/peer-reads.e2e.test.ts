@@ -371,6 +371,8 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
           kind: 'decision',
           recommended: 'approve',
           impact: 'the reads merge tonight.',
+          // Spec 2496: not on ice.
+          onIce: null,
         },
       ],
     });

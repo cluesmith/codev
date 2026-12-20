@@ -105,8 +105,11 @@ Also fixed in passing: two type errors in `DecisionsView.ice.test.tsx` (an item 
 
 - Porch's full unit-test check failed on pre-existing tests (IDE PATH, stream allowance, the comparer's half-written case, a shellper spawn race). The first two were fixed by cherry-picking another builder's commit on the architect's order. The last two got their own commits on the architect's option (a). See Flaky Tests.
 - The phone layout: the card's actions row is `nowrap` for a phone keyboard, so the ice controls needed their own row.
+- CI's Tower Integration Tests failed on the PR: `peer-coordinator-walkthrough.e2e.test.ts` (all 8 steps) and `peer-reads.e2e.test.ts` (1). Their exact-shape expectations of the peer read's items listed six keys; the items now carry `onIce: null` by design. Porch's unit check excludes `*.e2e.test.ts`, so these ran first in CI. Reproduced locally (the same 9 failed), fixed by adding `onIce: null` to both expectations, then 23/23 passed locally.
 
 ### What Would Be Done Differently
+
+- Before the PR, I would have run every `*.e2e.test.ts` that reads the Attention items' shape (`grep -l 'currentRuling' src/**/*.e2e.test.ts`), since porch's unit check leaves them out.
 
 - I would have checked the e2e stand-in's line recording before writing "one message per architect" as an e2e assertion. The stand-in records lines one by one, so that property is carried by `iceMessages` unit tests.
 

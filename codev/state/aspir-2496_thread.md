@@ -80,3 +80,7 @@
 - PR #2513 opened. Porch's PR lanes: Codex REQUEST_CHANGES (strict `until`; `now` taken before the file read), Gemini APPROVE (its "repository moved" note was my own fix commits during the lane).
 - The architect's integration review (Codex and Gemini lanes) added: the rule route's ice step could fail a press whose ruling was already written; the Put on ice… dialog unmounted with its refusal unseen when the list emptied and reopened by itself; small: a past-due record ended `answered` with no line, and stale card ice refusals.
 - All fixed, each new test run first against the old code (it failed) and then the new (it passed). Suites: workspace-views 754, web 2814, codev's Attention/decisions/ice files 1411, all passed. One push for everything, on the architect's word.
+
+## CI's Tower Integration Tests (20 Dec)
+- The architect pressed through on my scratch Tower (port 14296, stopped afterwards, nothing left): passes.
+- CI failed 9 tests in peer-coordinator-walkthrough.e2e.test.ts and peer-reads.e2e.test.ts: their exact-shape expectations lacked the peer read's new `onIce: null`. Mine. Porch's unit check excludes `*.e2e.test.ts`, so CI ran them first. Reproduced locally (9 failed; I started that run at load 26 without checking first, a slip), fixed both expectations, 23/23 passed (started at load 16.9). Main (77102a57b) merges without conflict, so it is not merged in.

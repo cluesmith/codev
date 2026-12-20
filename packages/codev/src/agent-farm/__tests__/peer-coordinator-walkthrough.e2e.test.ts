@@ -347,6 +347,8 @@ describe("Spec 2402: connecting is the account's coordinator's yes, end to end",
         kind: 'decision',
         recommended: 'approve',
         impact: null,
+        // Spec 2496: not on ice.
+        onIce: null,
       },
     ]);
     // The role reads the owner's own words by connecting, as it reads the decisions: none given yet.
