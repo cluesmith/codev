@@ -124,19 +124,22 @@ present) and after it (refused, as for an architect). If any of this fails, the 
 - Present but not a non-empty string that `path.isAbsolute` accepts: the machine config is refused
   with `machineManager.roleFile in ~/.codev/config.json must be an absolute file path, got <value>`,
   as the section's other keys are.
-- Named but unreadable (missing, a directory, no permission): the launch fails, every launch path
-  alike (fresh start, resume, restart, reconnect's restart options built at Tower start), and the
-  Manager's state is `failed` with a reason naming the path and the error; no silent fall back to
-  the role without it. `afx manager start` therefore fails naming the path.
+- Named but unreadable (missing, a directory, no permission): a launch fails, every launch path
+  alike (fresh start, resume, restart), and the Manager's state is `failed` with a reason naming the
+  path and the error; no silent fall back to the role without it. `afx manager start` therefore
+  fails naming the path. **Reconnect at Tower start** is not a launch: a Manager already running is
+  kept (its conversation already holds its role, and stopping it for a file problem would lose more
+  than it saves), and, as today for any error building its restart options, it is reconnected
+  without an auto-restart, with a Tower log line that names the path; its next launch fails as above.
 - **When the text reaches the harness.** The role is given to the harness when a conversation
   starts (a fresh start, `afx manager start --new-conversation`, a fallback to a new conversation).
   A resumed conversation keeps the role it started with, exactly as a shipped-role update does today;
   the file is still read and checked on a resume, so an unreadable file is never silent. The afx
   skill says this: after setting or changing the file, `afx manager restart --new-conversation`.
 - `MachineManagerState` gains `roleFile?: string | null`: the configured path as read at this Tower
-  session's latest launch attempt, whether it succeeded or failed (so a failure for an unreadable
-  file shows it); `null` when that attempt had no setting, and before any launch attempt. A reconnect
-  at Tower start reads the config and sets it as a launch attempt does. Additive on every read that
+  session's latest launch attempt or reconnect, whether it succeeded or failed (so a failure for an
+  unreadable file shows it); `null` when that attempt had no setting, and before any. It is kept
+  across state changes until the next attempt. Additive on every read that
   carries the state; absent from an older Tower.
 - `afx manager status` prints `Role file  <path> (added to the role)` when set.
 - Docs: the afx skill's `afx manager` section, in all four copies (`.claude/skills/afx` and
