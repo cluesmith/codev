@@ -47,3 +47,7 @@
   drives both captured screens through the stand-in (Down×3, Enter, Up from "Go Back", Enter → closed). With RULE
   reverted, 5 of the 15 tests fail, these among them. Then the one push.
 - Re-review (Codex, via architect): the unknown-look notice now joins the check's one notice through tell() (4-terminal test: one notice, three named + "And 1 more", one WARN line each); stale test header fixed. One push.
+
+## 2026-12-20 — approved and merging
+
+- pr gate approved by the human (relayed by the architect, 01:32Z, covering head 2a351b0). Porch writes its final record, then the merge of exactly the head its task names, on CLEAR.
