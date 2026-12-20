@@ -46,3 +46,4 @@
   `fixtures/dialogs/claude-account-confirm-2.1.353-200x40.rows.txt`. It reads exact with the fix; an end-to-end test
   drives both captured screens through the stand-in (Down×3, Enter, Up from "Go Back", Enter → closed). With RULE
   reverted, 5 of the 15 tests fail, these among them. Then the one push.
+- Re-review (Codex, via architect): the unknown-look notice now joins the check's one notice through tell() (4-terminal test: one notice, three named + "And 1 more", one WARN line each); stale test header fixed. One push.
