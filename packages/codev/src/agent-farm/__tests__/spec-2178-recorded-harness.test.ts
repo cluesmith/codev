@@ -84,6 +84,7 @@ describe('an architect on a profile that starts through a wrapper (Spec 2178)', 
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     stopMailboxDrainer();
     getWorkspaceTerminals().delete(WS);
     manager.shutdown();

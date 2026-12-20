@@ -28,11 +28,11 @@ import {
   type LivenessInfo,
   type HeldOwnerNoticeInfo,
 } from '../servers/mailbox-delivery.js';
+import type { GateProfile, GateVerdict } from '../servers/render-gate.js';
+import { formatArchitectToBuilderMessage } from '../utils/message-format.js';
 
 /** Issue #2505: a pass interval at which the 10th of a run lands exactly LIVENESS_MIN_MS after the 1st. */
 const LIVENESS_STEP = Math.ceil(LIVENESS_MIN_MS / 9);
-import type { GateProfile, GateVerdict } from '../servers/render-gate.js';
-import { formatArchitectToBuilderMessage } from '../utils/message-format.js';
 
 // Issue #1664: a claude-shaped profile, so it carries claude's measured `queuesInputMidTurn`.
 // Without it the delivery path keeps the whole-screen output settle, which is the branch

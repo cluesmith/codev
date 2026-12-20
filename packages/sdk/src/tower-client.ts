@@ -1852,7 +1852,8 @@ export class TowerClient {
     recipientNote?: string;
     /**
      * Issue #2214: on a `busy:no-composer-marker` or `busy:no-region-end` hold, true when Tower has
-     * found no input box on the recipient's screen for the liveness threshold (the sdk's
+     * found no input box on the recipient's screen for the liveness threshold (ten checks over at least
+     * 150 s since Issue #2505; the sdk's
      * `NO_INPUT_BOX_WORDS`). Absent otherwise, and from older Towers.
      */
     noInputBox?: true;

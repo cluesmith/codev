@@ -1489,7 +1489,9 @@ export class PtySession extends EventEmitter {
   /**
    * Epoch ms at which Tower adopted this session's already-running process (after a restart) and
    * seeded its screen copy from the replay; null for a session Tower started (Issue #2505). Output
-   * since then ({@link lastDataAt} later than it) is the app drawing again, on the same clock.
+   * since then ({@link lastDataAt} later than it) is the app drawing again. Tower's clock: `lastDataAt`
+   * is the process's own reading until its first output, so a process clock ahead of Tower's only
+   * skips the grace.
    */
   get adoptedAt(): number | null {
     return this._adoptedAt;

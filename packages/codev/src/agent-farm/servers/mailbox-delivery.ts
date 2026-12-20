@@ -136,7 +136,9 @@ export interface DeliverySession {
    * Epoch ms at which Tower adopted this session's already-running process after a restart (Issue
    * #2505), when it seeded its screen copy from a cut of the process's replay; absent or null for a
    * session Tower started. Until output arrives after it, the copy is only what that cut could
-   * rebuild, so the liveness mark does not count it ({@link REATTACH_GRACE_MS}).
+   * rebuild, so the liveness mark does not count it ({@link REATTACH_GRACE_MS}). Tower's clock: compared
+   * with {@link lastDataAt}, which at the adopt is the session process's own reading until its first
+   * output; a process clock ahead of Tower's only skips the grace, and the mark still needs its time.
    */
   readonly adoptedAt?: number | null;
   write(data: string): boolean;
@@ -1604,11 +1606,13 @@ const LIVENESS_STREAK_THRESHOLD = 10;
 // Issue #2505: and the run must have lasted this long on the clock. Ten checks alone took ~14 s,
 // because the fast retries feed the same count as the backstop tick, and every false alarm after the
 // 2026-12-19 restart cleared within ~90 s of its hold beginning (warned at ~14 s, delivered 18-75 s
-// later). 150 s outlasts that with a margin and stays under the owner notice (3 x escalation, 180 s).
+// later). 150 s outlasts that with a margin and stays under the owner notice (3 x escalation, 180 s)
+// at the default escalation. A `mailbox.escalationSeconds` under 50 s brings the owner notice before
+// the mark, so that notice is worded as a screen not verified rather than as no input box found.
 export const LIVENESS_MIN_MS = 150_000;
 // Issue #2505: a session Tower adopted after a restart is not counted toward the liveness mark until
-// it has produced output since the adopt, or this long has passed: its screen copy starts from a cut
-// of the replay, which may hold no input box until the app next draws one.
+// it has produced output since the adopt, or this long has passed: its screen copy is rebuilt from the
+// process's replay, only its most recent bytes, which may hold no input box until the app next draws one.
 export const REATTACH_GRACE_MS = 150_000;
 // Spec 1313 round 3 (change 3): the owner-notice threshold is a small MULTIPLE of the
 // escalation age — a row must be deliverable-but-stuck for this much longer than the basic
@@ -1650,7 +1654,7 @@ interface UnverifiedRun {
   reported: boolean;
 }
 
-/** Has a run of `count` passes begun at `since` lasted the liveness mark: the count and the time (Issue #2505)? */
+/** Has a run of `count` passes begun at `since` lasted the liveness mark, the count and the time (Issue #2505)? */
 function lastedLivenessMark(count: number, since: number, now: number): boolean {
   return count >= LIVENESS_STREAK_THRESHOLD && now - since >= LIVENESS_MIN_MS;
 }
@@ -1796,7 +1800,8 @@ export class MailboxDrainer {
    */
   noInputBoxPastThreshold(scope: MailScope, toAgent: string): boolean {
     const run = this.unverifiedRuns.get(agentKey(scope, toAgent));
-    return run !== undefined && lastedLivenessMark(run.noInputBox, run.noInputBoxSince, this.ports?.now() ?? Date.now());
+    if (run === undefined) return false;
+    return lastedLivenessMark(run.noInputBox, run.noInputBoxSince, this.ports?.now() ?? Date.now());
   }
 
   /**
@@ -2135,7 +2140,8 @@ export class MailboxDrainer {
     // Only passes of those classes count (Issue #2214): a message already held on a draft when the
     // screen became unreadable is reported once that has lasted.
     // Reported once at the crossing (not per tick); the threshold, a count AND a time on the clock
-    // (Issue #2505), filters transient boot/relaunch screens and a fast retry's burst of checks. The pure module only reports the crossing — the live binding
+    // (Issue #2505), filters transient boot/relaunch screens and a fast retry's burst of checks.
+    // The pure module only reports the crossing — the live binding
     // ({@link DeliveryPorts.onLiveness}) applies the spec's "with recent output" gate and
     // does the loud log + broadcast, so an idle unknown session does not false-alarm.
     if (!isClassifierStuck(outcome.reason, outcome.detail)) {

@@ -1,11 +1,14 @@
 /**
  * Issue #2505 — after a Tower restart, a reattached terminal whose session process predates #2234 has
- * its screen copy rebuilt from a cut of the process's replay (`capRingSeed`), which may hold no input
- * box until the app next draws one. Those passes are not counted toward the liveness mark until the
- * app has drawn since the reattach, or a grace period has passed.
+ * its screen copy rebuilt from the process's replay, which is only the most recent bytes of what the
+ * app drew (`REPLAY_PAYLOAD_MAX`, 8 MiB: the log's "replay is 8388603 bytes"). When the app's last
+ * whole frame lies before that cut, the copy holds no input box until the app next draws one. Those
+ * passes are not counted toward the liveness mark until the app has drawn since the reattach, or a
+ * grace period has passed.
  *
- * At the seam: a real Tower session object adopted from a fake session process with the cut replay,
- * the real gate reading its copy, and the real drainer. Only `Date` is faked.
+ * At the seam, in production's own call shape (`tower-terminals.ts` reconcile: the ring seeded with
+ * `capRingSeed`'s cut, the copy with the whole replay): a real Tower session object adopted from a fake
+ * session process, the real gate reading its copy, and the real drainer. Only `Date` is faked.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -19,23 +22,12 @@ import * as mailbox from '../db/mailbox.js';
 import { LIVENESS_MIN_MS, MailboxDrainer, REATTACH_GRACE_MS, type DeliveryPorts, type LivenessInfo } from '../servers/mailbox-delivery.js';
 import { AGY_PROFILE } from '../servers/gate-profiles.js';
 import { classifyAgentScreen, composerFingerprintForSession } from '../servers/mailbox-wiring.js';
-import { capRingSeed, RING_SEED_MAX_BYTES } from '../servers/tower-terminals.js';
+import { capRingSeed } from '../servers/tower-terminals.js';
 
 const WS = '/ws/heron';
 const AGENT = 'main';
 const T0 = Date.UTC(2026, 11, 19, 22, 57, 29);
 const STEP = 1_500; // the backstop interval
-
-const MARK = '\x1b[38;2;138;180;248m>\x1b[39m';
-const HINT = '\x1b[38;2;154;160;166mAccept-edits mode: shift+tab to cycle\x1b[39m';
-
-/** agy's whole frame at 80x24, input box included. */
-function agyFrame(): string {
-  const rule = '─'.repeat(80);
-  return '\x1b[?1049h\x1b[H\x1b[2J' + 'transcript\r\n'.repeat(19) +
-    '\x1b[21;1H' + rule + '\x1b[22;1H\x1b[2K' + MARK + ' ' + HINT + '\x1b[23;1H' + rule +
-    '\x1b[24;1H\x1b[2K  standin-model   ~/ws\x1b[22;3H';
-}
 
 /** A session process from before #2234's fix: it says nothing of dropped output. */
 function oldProcessClient(): IShellperClient {
@@ -72,23 +64,22 @@ function ports(session: PtySession, liveness: LivenessInfo[]): DeliveryPorts {
   };
 }
 
-describe('#2505 a reattached pre-#2234 session seeded from a cut replay', () => {
+describe('#2505 a reattached pre-#2234 session whose replay holds no whole frame', () => {
   afterEach(() => vi.useRealTimers());
 
   it('is not counted toward the liveness mark until it draws again or the grace period passes', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(T0);
-    // The replay: the app's whole frame, then more than the seed cap of transcript repaints that never
-    // redraw the input box, so the cut Tower seeds from holds none.
-    const tail = '\x1b[1;1H' + 'streamed reply, lorem ipsum dolor sit amet\r\n'.repeat(19);
-    const replay = Buffer.from(agyFrame() + tail.repeat(Math.ceil((RING_SEED_MAX_BYTES + 4096) / tail.length)));
-    expect(replay.length).toBeGreaterThan(RING_SEED_MAX_BYTES);
+    // The replay the old process sends: its most recent bytes only, transcript repaints that never
+    // redraw the input box. The app's last whole frame, the one that drew it, lies before the cut.
+    const repaint = '\x1b[1;1H' + 'streamed reply, lorem ipsum dolor sit amet\r\n'.repeat(19);
+    const replay = Buffer.from(repaint.repeat(2_000));
 
     const session = new PtySession({
       id: 'term-heron', command: 'agy', args: [], cols: 80, rows: 24,
       cwd: os.tmpdir(), env: {}, label: 'Architect', logDir: os.tmpdir(), diskLogEnabled: false,
     });
-    session.attachShellper(oldProcessClient(), capRingSeed(replay, 'shellper-heron'), 4242, 'shellper-heron', { adopted: true });
+    session.attachShellper(oldProcessClient(), capRingSeed(replay, 'shellper-heron'), 4242, 'shellper-heron', { mirrorSeed: replay, adopted: true });
     await session.gateScreen!.read();
     expect(session.predatesOutputFix).toBe(true);
     expect(session.adoptedAt).toBe(T0);

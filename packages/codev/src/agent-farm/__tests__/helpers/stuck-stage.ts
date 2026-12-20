@@ -278,6 +278,8 @@ export class StuckStage {
    * The drainer's whole backstop pass, `times` over: deliveries, run counts, then the owner notices.
    * Issue #2505: the liveness mark is ten passes AND `LIVENESS_MIN_MS` on the clock, so successive
    * passes are that ninth apart: ten of them span the mark exactly, as a backstop does on a held screen.
+   * The clock moves only between the passes of one call: `pass()` ten times, or `pass(5)` twice, spans
+   * eight ninths and never crosses the mark. Pass the whole run in one call.
    */
   async pass(times = 1): Promise<void> {
     for (let i = 0; i < times; i++) {

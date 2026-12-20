@@ -264,7 +264,8 @@ export async function classifyAgentScreen(session: DeliverySession, profile: Gat
 
 /**
  * Issue #2214: has Tower found no input box on `toAgent`'s screen for a while? True when its held
- * mail has met a screen the gate cannot verify for the liveness threshold of passes, and the screen
+ * mail has met a screen the gate cannot verify for the liveness mark (ten passes over at least
+ * `LIVENESS_MIN_MS`, Issue #2505), and the screen
  * copy still classifies so (`no-composer-marker` / `no-region-end`). Read live from the mirror as
  * parsed so far, never stored, so it ends when the app draws its input box again or the hold ends.
  * False with no session, mirror, profile or drainer, and while output is still unparsed.
@@ -283,7 +284,8 @@ export function noInputBoxFor(scope: MailScope, toAgent: string, session?: Deliv
 
 /**
  * The part of {@link noInputBoxFor} that is the drainer's memory alone: `toAgent` has held mail, and its
- * latest passes, for the liveness threshold, found no input box. False once that mail is gone.
+ * latest passes, for the liveness mark (ten of them over at least `LIVENESS_MIN_MS`, Issue #2505), found
+ * no input box. False once that mail is gone.
  */
 export function noInputBoxRunFor(scope: MailScope, toAgent: string): boolean {
   return drainer?.noInputBoxPastThreshold(scope, toAgent) === true;
