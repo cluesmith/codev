@@ -130,10 +130,31 @@ describe('Spec 2496 — what takes an item off ice', () => {
     ice(['web-4'], clock + 500);
     const due = dueIce(db, clock + 600);
     saved = [];
-    // After the date, Bring back leaves it to the sweep: it is no longer on ice.
+    // After the date it is no longer on ice: Bring back claims it as its date did, with that line, and the sweep finds it gone.
     expect(uniceItems(db, { workspacePath: WS, ids: ['web-4'], now: clock + 600 }, save)).toEqual([]);
-    expect(claimDueIce(db, due[0], save)).toBe(true);
+    expect(claimDueIce(db, due[0], save)).toBe(false);
     expect(saved).toEqual([[{ kind: 'off', itemId: 'web-4', endedBy: 'date' }]]);
+    expect(icePeriods(db, WS, 'web-4')).toMatchObject([{ endedBy: 'date', endedAt: clock + 500 }]);
+  });
+
+  it('a ruling after the date but before the sweep: the date ended it, and its line is the date\'s', () => {
+    record([item('web-4')]);
+    ice(['web-4'], clock + 500);
+    saved = [];
+    expect(endAnswered(db, { workspacePath: WS, itemId: 'web-4', now: clock + 600 }, save)).toBe(false);
+    expect(saved).toEqual([[{ kind: 'off', itemId: 'web-4', endedBy: 'date' }]]);
+    expect(icePeriods(db, WS, 'web-4')).toMatchObject([{ endedBy: 'date', endedAt: clock + 500 }]);
+    expect(dueIce(db, clock + DAY)).toEqual([]);
+  });
+
+  it('a word written by hand after the date: recorded as ended by its date, with no line', () => {
+    record([item('web-4')]);
+    ice(['web-4'], clock + 500);
+    saved = [];
+    const iced = clock;
+    record([item('web-4', 'Body.', '`yes`')]);
+    expect(icePeriods(db, WS, 'web-4')).toMatchObject([{ endedBy: 'date', endedAt: iced + 500 }]);
+    expect(saved).toEqual([]);
   });
 
   it('the rule route\'s claim ends it as answered, with its line', () => {

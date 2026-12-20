@@ -140,12 +140,13 @@ describe('Spec 2496 — the dated-return sweep', () => {
 
     // Brought back before its date: the sweep finds nothing to claim.
     expect(unice(['web-4'], 4_999)).toEqual(['web-4']);
-    // Brought back after its date, before the sweep: it was already back, so the press ends nothing.
+    // Brought back after its date, before the sweep: it was already back, so the press claims it as its date
+    // did, with that one line, and the sweep finds nothing left.
     expect(unice(['web-5'], 5_001)).toEqual([]);
     sweepIceDue(db, ports, 5_002);
 
-    expect(ownerLines).toEqual(['off web-4']);
-    expect(lines.map((line) => line.message)).toEqual(['OFF ICE web-5: its date came']);
+    expect(ownerLines).toEqual(['off web-4', 'off web-5']);
+    expect(lines).toEqual([]);
     expect(endings('web-4')).toEqual(['owner']);
     expect(endings('web-5')).toEqual(['date']);
   });

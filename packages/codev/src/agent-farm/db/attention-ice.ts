@@ -106,7 +106,11 @@ export function iceItems(
   }).immediate();
 }
 
-/** End the records of `ids` that are on ice now, as `endedBy`; the ids it ended, with their lines saved. */
+/**
+ * End the records of `ids` that are on ice now, as `endedBy`; the ids it ended, with their lines saved. A record
+ * whose date has come but that the sweep has not claimed yet is claimed here as `date`, with its own line, as
+ * {@link iceItems} does: its architect was promised that line, and it is not among the ids returned.
+ */
 function endOnIce(
   db: Database.Database,
   { workspacePath, ids, now }: { workspacePath: string; ids: readonly string[]; now: number },
@@ -115,13 +119,20 @@ function endOnIce(
 ): string[] {
   return db.transaction((): string[] => {
     const ended: string[] = [];
+    const events: IceEvent[] = [];
     for (const id of ids) {
       for (const stay of openStays(db, workspacePath, id)) {
         const record = openRecord(db, stay);
-        if (record !== undefined && holds(record, now) && end(db, record.id, now, endedBy) && !ended.includes(id)) ended.push(id);
+        if (record === undefined) continue;
+        if (!holds(record, now)) {
+          if (end(db, record.id, record.until ?? now, 'date')) events.push({ kind: 'off', itemId: id, endedBy: 'date' });
+        } else if (end(db, record.id, now, endedBy) && !ended.includes(id)) {
+          ended.push(id);
+          events.push({ kind: 'off', itemId: id, endedBy });
+        }
       }
     }
-    if (ended.length > 0) save(ended.map((itemId) => ({ kind: 'off', itemId, endedBy })));
+    if (events.length > 0) save(events);
     return ended;
   }).immediate();
 }
@@ -150,10 +161,15 @@ export function endIceOnLeave(db: Database.Database, stay: number, now: number):
   if (record !== undefined) end(db, record.id, now, 'closed');
 }
 
-/** The log's hook: a word recorded under a stay's line ends its time on ice (`answered`), with no line. */
+/**
+ * The log's hook: a word recorded under a stay's line ends its time on ice (`answered`), with no line. One whose
+ * date had already come ended then (`date`), whether or not the sweep got to it.
+ */
 export function endIceOnRuling(db: Database.Database, stay: number, now: number): void {
   const record = openRecord(db, stay);
-  if (record !== undefined) end(db, record.id, now, 'answered');
+  if (record === undefined) return;
+  if (holds(record, now)) end(db, record.id, now, 'answered');
+  else end(db, record.id, record.until ?? now, 'date');
 }
 
 /** A record whose date has come, not yet claimed, of a stay still open. */
