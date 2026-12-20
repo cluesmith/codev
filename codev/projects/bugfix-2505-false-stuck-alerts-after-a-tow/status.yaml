@@ -1,7 +1,7 @@
 id: bugfix-2505
 title: false-stuck-alerts-after-a-tow
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,5 +14,5 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-19T23:05:26.987Z'
-updated_at: '2026-12-20T01:34:10.624Z'
+updated_at: '2026-12-20T01:34:13.331Z'
 pr_ready_for_human: false
