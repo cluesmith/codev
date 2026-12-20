@@ -1,7 +1,7 @@
 id: '2496'
 title: attention-the-owner-can-put-an
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: storage
     title: Ice storage, migration v39 and the log hooks
@@ -23,19 +23,19 @@ plan_phases:
     status: complete
   - id: docs_e2e
     title: Docs in both trees and the browser run at phone and desktop width
-    status: in_progress
-current_plan_phase: docs_e2e
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:56:06.653Z'
-updated_at: '2026-12-20T01:19:18.566Z'
+updated_at: '2026-12-20T01:19:25.972Z'
 context_refreshes:
   - boundary: plan-phase:tower
     offered_at: '2026-12-19T22:55:41.416Z'
@@ -55,3 +55,5 @@ context_refreshes:
   - boundary: plan-phase:docs_e2e
     offered_at: '2026-12-20T00:44:52.087Z'
     acknowledged_at: '2026-12-20T00:45:37.519Z'
+  - boundary: enter:review
+    offered_at: '2026-12-20T01:19:25.942Z'
