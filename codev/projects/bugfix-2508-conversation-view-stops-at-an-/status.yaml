@@ -1,7 +1,7 @@
 id: bugfix-2508
 title: conversation-view-stops-at-an-
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-20T00:27:11.840Z'
-updated_at: '2026-12-20T00:27:11.881Z'
+updated_at: '2026-12-20T00:45:30.866Z'
