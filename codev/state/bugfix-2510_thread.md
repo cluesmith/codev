@@ -25,3 +25,10 @@
   (`expected 0 to be greater than 6291456`), fails here every run, alone too; Spec 2105 recorded it as passing in CI
   and failing locally. Not a small clear fix and outside this bug, so porch's `tests` check cannot pass here:
   asked the architect.
+
+## 2026-12-20 — unblocked by sibling test fixes (architect's instruction)
+
+- Reverted my own IDE PATH test fix (revert commit, no rewrite) and cherry-picked, so every PR carries identical changes:
+  459603ae5 (builder/aspir-2492: IDE PATH tests + the stream.test.ts large-window test), b7c4bbb03 (builder/aspir-2496:
+  racy shellper spawn test), 7c55e686c (builder/aspir-2496: flaky comparer test; its thread-file change dropped).
+- With them in, stream.test.ts passes here, alone and with the others.
