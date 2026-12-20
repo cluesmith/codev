@@ -1,7 +1,7 @@
 id: bugfix-2507
 title: agy-agent-with-timers-running-
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-20T00:13:48.630Z'
-updated_at: '2026-12-20T00:13:48.688Z'
+updated_at: '2026-12-20T00:23:51.942Z'
