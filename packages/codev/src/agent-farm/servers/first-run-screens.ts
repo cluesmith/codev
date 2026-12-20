@@ -117,8 +117,11 @@ export function recognizeFirstRunScreen(harness: string, screenText: string): Fi
 const DIALOG_FOOTER = /^enter to confirm · esc to (?:cancel|exit)$/iu;
 /** A dialog's selected choice: Claude Code's selection mark, then the choice. */
 const SELECTED_CHOICE = /^❯ \S/u;
-/** A rule across the screen: the top edge of a dialog, or an edge of the composer. */
-const RULE = /^─{10,}$/u;
+/**
+ * A rule across the screen: the top edge of a dialog, or an edge of the composer. Claude Code 2.1.340 draws a
+ * dialog's top edge as `─` (U+2500), 2.1.353 as `▔` (U+2594, Issue #2510).
+ */
+const RULE = /^(?:─{10,}|▔{10,})$/u;
 /** How far above its footer (in non-empty lines) a dialog's selected choice may sit: its choices, wrapped. */
 const MAX_CHOICE_LINES = 12;
 
@@ -222,6 +225,27 @@ export function recognizeDialog(harness: string, screenText: string): Dialog | n
     ACCOUNT_HEADING.every((pattern) => dialog.heading.some((line) => pattern.test(line))) &&
     ACCOUNT_CHOICES.every((pattern) => dialog.choices.some((line) => pattern.test(line)));
   return isAccount ? 'account' : 'choice';
+}
+
+/** The account dialog's heading, in any letter case: as words only, not anchored to a line. */
+const ACCOUNT_WORDS = /\bbelongs to another account\b/iu;
+/** How far above its footer (in non-empty lines) {@link namesAccountDialog} looks: a dialog's heading and choices. */
+const MAX_DIALOG_LINES = 20;
+
+/**
+ * Whether `screenText` ends in a dialog of no known kind whose text names the account dialog's words (Issue #2510):
+ * its heading, or both its first choices. Claude Code changing how the dialog looks makes it this, so a caller set to
+ * answer the dialog can say so rather than skip it. Only for saying so: nothing is answered from it.
+ */
+export function namesAccountDialog(harness: string, screenText: string): boolean {
+  if (recognizeDialog(harness, screenText) !== 'choice') return false;
+  const lines = screenText.split(/\r?\n/u).map(normalizeLine).filter((line) => line !== '');
+  const footer = footerAtBottom(lines, DIALOG_FOOTER);
+  const dialog = lines.slice(Math.max(0, footer - MAX_DIALOG_LINES), footer);
+  return (
+    dialog.some((line) => ACCOUNT_WORDS.test(line)) ||
+    ACCOUNT_CHOICES.every((pattern) => dialog.some((line) => pattern.test(line)))
+  );
 }
 
 /** The account dialog's choices (Spec 2320), from the top. */
