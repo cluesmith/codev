@@ -199,11 +199,8 @@ export class AccountDialogCheck {
         this.seen.set(id, seen);
         if (seen.said !== UNKNOWN_LOOK) {
           this.say(terminal, seen, UNKNOWN_LOOK, 'WARN');
-          this.deps.notify({
-            type: NOTICE,
-            title: TITLE,
-            body: `${terminal.label}'s terminal shows what reads as Claude Code's account dialog, but not drawn as Codev knows it, so Tower did not answer it. Please answer it there.`,
-          });
+          // Into the check's one notice ({@link tell}), with every other terminal's.
+          return { closed: false, words: "what reads as Claude Code's account dialog is not drawn as Codev knows it, so Tower did not answer it; please answer it in its terminal" };
         }
       }
       return null;

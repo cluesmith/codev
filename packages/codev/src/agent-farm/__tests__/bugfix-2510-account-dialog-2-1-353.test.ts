@@ -6,8 +6,8 @@
  * `fixtures/dialogs/claude-account-dialog-2.1.353-200x40.rows.txt` is the dialog as captured in a Tower terminal
  * (200x40) on a throwaway Claude Code 2.1.353 session: the viewport rows from the top rule to the footer, as
  * `screenLines()` read them. Its addresses are same-length filler at example.com / example.org; no real one.
- * The confirming screen (#2382) was not captured, as that needs the choice taken: it is checked here with the new
- * rule on the stand-in's screen.
+ * `…/claude-account-confirm-2.1.353-200x40.rows.txt` is the confirming screen (#2382), captured the same way on a second
+ * throwaway run with the choice taken by hand: a ▔ top rule again, the mark on "Go Back", the same filler addresses.
  */
 
 import fs from 'node:fs';
@@ -199,6 +199,37 @@ describe('Issue #2510 — a dialog with the account dialog\'s words, in a look C
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain('main (demo)');
     for (const text of [...said, ...notices]) expect(text).not.toMatch(/@/u);
+  });
+
+  it('several terminals at once: one notice for the check, naming each, and one log line each', async () => {
+    const terminals = ['term-1', 'term-2', 'term-3', 'term-4'].map((id, i) => {
+      const on = new FakeTerminal(clock, { id, label: `agent-${i + 1} (demo)` });
+      on.override = topRule('═');
+      on.draw();
+      return on;
+    });
+    await clock.sleep(0);
+    const logs: string[] = [];
+    const notices: string[] = [];
+    const of = new AccountDialogCheck({
+      setting: () => ({ choose: CLAUDE_ACCOUNT_DIALOG_CHOICE, accounts: [LOGGED_IN_AS] }),
+      terminals: () => terminals.map((on) => on.terminal),
+      logDir,
+      log: (level, message) => logs.push(`${level} ${message}`),
+      notify: (notice) => notices.push(notice.body),
+      clock,
+    });
+    for (let i = 0; i < 3; i++) {
+      await clock.sleep(CHECK_MS);
+      await of.check();
+    }
+    expect(terminals.every((on) => on.keys.length === 0)).toBe(true);
+    expect(notices).toHaveLength(1);
+    for (const label of ['agent-1 (demo)', 'agent-2 (demo)', 'agent-3 (demo)']) expect(notices[0]).toContain(label);
+    expect(notices[0]).toContain('And 1 more.');
+    for (const id of ['term-1', 'term-2', 'term-3', 'term-4']) {
+      expect(logs.filter((line) => line.startsWith('WARN') && line.includes(`(terminal ${id})`))).toHaveLength(1);
+    }
   });
 
   it('says it again at the next appearance, once the input box has been read in between', async () => {
