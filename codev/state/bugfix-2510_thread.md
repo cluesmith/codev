@@ -32,3 +32,12 @@
   459603ae5 (builder/aspir-2492: IDE PATH tests + the stream.test.ts large-window test), b7c4bbb03 (builder/aspir-2496:
   racy shellper spawn test), 7c55e686c (builder/aspir-2496: flaky comparer test; its thread-file change dropped).
 - With them in, stream.test.ts passes here, alone and with the others.
+
+## 2026-12-20 — CMAP and the architect's two changes
+
+- CMAP iter 1: gemini APPROVE, claude APPROVE (none blocking). Taken: ▔ in NEVER_BELOW_DIALOG and RULE_GLYPHS (also the
+  architect's change 2), a dialog → box → dialog reset test, a choices-only test, the RULE comment softened (the 2.1.340
+  sign-in fixture already draws ▔). Claude's doubt about "5 of 8 fail without the fix" does not hold: the test never
+  imports namesAccountDialog, so it ran on the unfixed code. "Never silently" is bounded to a dialog the gate still
+  names `choice`; the PR title and body say so.
+- Architect change 1: waiting for task-lfVM's capture of the real 2.1.353 confirming screen before the one push.
