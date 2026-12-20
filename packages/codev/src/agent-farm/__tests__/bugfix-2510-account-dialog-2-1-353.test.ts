@@ -19,6 +19,9 @@ import { CLAUDE_ACCOUNT_DIALOG_CHOICE } from '../../lib/config.js';
 import { AccountDialogCheck, CHECK_MS } from '../servers/account-dialog/check.js';
 import { readAccountConfirm, readAccountDialog, recognizeDialog } from '../servers/first-run-screens.js';
 import { peekRecognisedScreen } from '../servers/recognised-screen.js';
+import { CLAUDE_PROFILE } from '../servers/gate-profiles.js';
+import { describeScreenShape } from '../servers/render-gate.js';
+import { SessionScreen } from '../../terminal/session-screen.js';
 import { DOWN, ENTER, FakeClock, FakeTerminal, LOGGED_IN_AS, UP, type FakeTerminalOptions } from './helpers/account-dialog-terminal.js';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'dialogs', 'claude-account-dialog-2.1.353-200x40.rows.txt');
@@ -53,6 +56,21 @@ describe('Issue #2510 — the 2.1.353 account dialog, recognised', () => {
   it('still names the 2.1.340 shape, its top rule `─`', () => {
     const older = capturedScreen().replace(/▔+/u, (rule) => '─'.repeat(rule.length));
     expect(readAccountDialog('claude', older)).toMatchObject({ mark: 'exit', exact: true });
+  });
+
+  it('is no live dialog with a ▔ rule under its footer, as with a ─ one: that rule is another panel\'s edge', () => {
+    for (const glyph of ['─', '▔']) {
+      expect(recognizeDialog('claude', `${capturedScreen()}\n${glyph.repeat(200)}\n  something else`)).toBeNull();
+    }
+  });
+
+  it('describes a ▔ row as a rule in the masked screen shape, as a ─ row', async () => {
+    const screen = new SessionScreen(80, 24);
+    screen.feed(`\x1b[H\x1b[2J\x1b[20;1H${'▔'.repeat(80)}\x1b[22;1H${'─'.repeat(80)}`);
+    const { term, cols, rows } = await screen.read();
+    const shape = describeScreenShape(term, cols, rows, CLAUDE_PROFILE);
+    expect(shape.find((row) => row.trim().startsWith('row 20:'))).toContain('first glyph rule at col 1');
+    expect(shape.find((row) => row.trim().startsWith('row 22:'))).toContain('first glyph rule at col 1');
   });
 
   it('reads the confirming screen (#2382) under a ▔ top rule too', () => {

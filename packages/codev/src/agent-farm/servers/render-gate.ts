@@ -712,8 +712,11 @@ export function readAccountConfirmOn(term: HeadlessTerminal, rows: number, app: 
 /** How many rows, up from the bottom of the viewport, {@link describeScreenShape} describes. */
 export const SHAPE_ROWS = 12;
 
-/** Rule-line characters, as the first glyph of a row (the rows that bound a composer). */
-const RULE_GLYPHS = new Set(['─', '━', '╌', '┄']);
+/**
+ * Rule-line characters, as the first glyph of a row (the rows that bound a composer, and a dialog's top edge, which
+ * Claude Code 2.1.353 draws as `▔`: Issue #2510).
+ */
+const RULE_GLYPHS = new Set(['─', '━', '╌', '┄', '▔']);
 
 /** A cell's foreground and weight, as numbers and words: never its character. */
 function describeCellStyle(cell: BufferCell): string {

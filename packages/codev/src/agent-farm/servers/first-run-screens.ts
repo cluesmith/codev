@@ -134,9 +134,9 @@ const MAX_LINES_BELOW_DIALOG = 6;
 /**
  * A line never found under a live dialog: an edge or the `❯` of the composer (or of another panel),
  * or a row of the transcript, which Claude Code draws above its dialogs. A dialog quoted in a reply
- * has the composer's below it.
+ * has the composer's below it. An edge is either rule {@link RULE} takes (Issue #2510).
  */
-const NEVER_BELOW_DIALOG = /^(?:─{10,}|[❯⏺⎿])/u;
+const NEVER_BELOW_DIALOG = /^(?:─{10,}|▔{10,}|[❯⏺⎿])/u;
 
 /** The account dialog's words (Claude Code 2.1.340), each matched whole. */
 const ACCOUNT_HEADING = [/^This session belongs to another account$/u, /^Started as .+$/u, /^Logged in as .+$/u];
