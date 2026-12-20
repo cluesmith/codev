@@ -1,7 +1,7 @@
 id: '2492'
 title: agents-read-optional-live-term
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: read_live_terminal
     title: 'Agents read: terminalId and harness, per path'
@@ -14,19 +14,19 @@ plan_phases:
     status: complete
   - id: browser_and_docs
     title: Browser test at phone and wide widths; docs
-    status: in_progress
-current_plan_phase: browser_and_docs
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:52:14.339Z'
-updated_at: '2026-12-20T00:28:59.777Z'
+updated_at: '2026-12-20T00:29:11.965Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-19T22:09:36.172Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:browser_and_docs
     offered_at: '2026-12-20T00:05:11.063Z'
     acknowledged_at: '2026-12-20T00:05:56.095Z'
+  - boundary: enter:review
+    offered_at: '2026-12-20T00:29:11.924Z'
