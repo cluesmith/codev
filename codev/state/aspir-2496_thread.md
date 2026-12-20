@@ -51,3 +51,10 @@
 - Deviation from the plan: `itemEntries` does not take an ice map. The items it gets already carry `onIce` (laid over in `withItemThreads` in the tower phase), so the comparison reads that one source.
 - A start or end on ice that is not a time fails the workspace's comparison (as a bad Track time does), rather than be found changed every tick.
 - Role: one bullet in "Notifying the person" of codev-skeleton/roles/machine-manager.md. Tests: spec-2496-manager.test.ts (16).
+
+## CLI phase (20 Dec)
+- `afx attention ice <ids...> [--until <date>] --a-human-explicitly-approved-this`: refused without the flag before Tower is even probed. `--until` uses the existing `parseDayOrInstant` (a day is 00:00 in this machine's zone; a time needs its zone) and must be in the future. `afx attention unice <ids...>`.
+- The routes answer with the document but not which ids were already on ice, so both commands read the document first and compare. Each id is reported only from what Tower read back after the call (`onIce` set, or cleared); otherwise it is an error. A document without `onIce` means an older Tower: "restart Tower" error, as a 404 route does.
+- `show` (live thread and from the log) prints the ice lines under the heading; `history` prints them indented under each item line. An open record whose date has passed but has not been claimed yet prints as "Was on ice … (at its date)", since it no longer counts as on ice in any read.
+- `afx machine attention`: items on ice leave the count and are listed after the others under "On ice" ("until you say" / the date). `afx machine` itself already had the lower `openDecisions` from the tower phase.
+- Tests: additions to attention-cli.test.ts (12) and new spec-2496-cli-render.test.ts (7).
