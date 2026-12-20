@@ -1398,9 +1398,9 @@ describe('issue #2508: a slow road, cards held to their newest version, and a ro
   /** A reply of about 2 KiB: 300 of them make a window at its byte bound, as the reporter's agent's did. */
   const longReply = (n: number | string) => ({ ...reply(n), message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n} ${'r'.repeat(2200)}` }] } });
 
-  function cardStreams(): { send: (event: ConversationLiveEvent | ConversationLiveEndEvent) => void } {
+  function cardStreams(extra: { nudgeMs?: number } = {}): { send: (event: ConversationLiveEvent | ConversationLiveEndEvent) => void } {
     const sinks = new Set<(event: ConversationLiveEvent | ConversationLiveEndEvent) => void>();
-    serve(buildDeps({ live: { attach: (_agent, send) => { sinks.add(send); return { recorded: () => {}, ready: () => {}, detach: () => { sinks.delete(send); } }; } } }));
+    serve(buildDeps({ ...extra, live: { attach: (_agent, send) => { sinks.add(send); return { recorded: () => {}, ready: () => {}, detach: () => { sinks.delete(send); } }; } } }));
     return { send: event => { for (const sink of sinks) sink(event); } };
   }
 
@@ -1480,6 +1480,27 @@ describe('issue #2508: a slow road, cards held to their newest version, and a ro
     expect(cardEvents).toEqual([
       { type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 4, text: 'version 4' },
       { type: 'live-end', id: 'card-1', reason: 'not-recorded', after: 'r-1' },
+    ]);
+  });
+
+  it('a held card whose queue empties before Tower looks again: its next version is written once, the held one never', async () => {
+    // Tower looks at the queue only every nudge; here never, so the queue empties between two looks.
+    const cards = cardStreams({ nudgeMs: 60_000 });
+    writeRecord(SESSION, lines(prompt(1), longReply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    let rate = 0;
+    let roadOf: Road | null = null;
+    shapeResponse = res => { roadOf = road(res, () => rate); };
+    http.get(`${base}${streamPath('t-main')}`, answer => answer.resume()).on('error', () => {});
+    expect(await waitUntil(() => roadOf !== null && roadOf.queued() > 0)).toBe(true);
+    cards.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 1, text: 'held version' });
+    rate = 10 * 1024 * 1024;
+    expect(await waitUntil(() => roadOf!.queued() === 0)).toBe(true);
+    cards.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 2, text: 'next version' });
+    expect(await waitUntil(() => roadOf!.frames.some(event => event.type === 'live'))).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(roadOf!.frames.filter(event => event.type === 'live')).toEqual([
+      { type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: 2, text: 'next version' },
     ]);
   });
 

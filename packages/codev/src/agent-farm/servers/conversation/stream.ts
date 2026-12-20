@@ -756,12 +756,11 @@ class ConversationStream {
     if (this.closed || this.res.writableEnded || this.res.destroyed) return;
     if (event.type === 'live' && !this.inWindow) {
       // Issue #2508: a page whose queue holds anything is sent only a card's newest version, once it is empty.
-      if (this.res.writableLength > 0) {
-        this.heldCards.set(event.id, event);
-        this.awaitEmptyQueue();
-        return;
-      }
-      this.flushCards();
+      // Held first either way, so a stale version of this card is replaced, never written before it.
+      this.heldCards.set(event.id, event);
+      if (this.res.writableLength > 0) this.awaitEmptyQueue();
+      else this.flushCards();
+      return;
     } else if (event.type === 'live-end') {
       // A held card's newest version goes before its end, so a frozen card freezes what it last showed.
       const held = this.heldCards.get(event.id);
