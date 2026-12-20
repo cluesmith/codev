@@ -1,7 +1,7 @@
 id: '2493'
 title: machine-manager-seat-for-a-coo
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-20T01:17:26.842Z'
-updated_at: '2026-12-20T01:19:51.889Z'
+updated_at: '2026-12-20T01:26:19.129Z'
