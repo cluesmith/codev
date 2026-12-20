@@ -5,7 +5,7 @@
 import { useId, useState } from 'react';
 import type { DecisionItem } from '@cluesmith/codev-types';
 import { DecisionCard } from './DecisionCard.js';
-import { ICE_MANY_START, iceManyChoices, iceManyRequest, iceWhen } from './ice.js';
+import { ICE_MANY_START, iceManyChoices, iceManyRequest, iceWhen, offersIce } from './ice.js';
 import type { IceManyChoice, IceManyValue } from './ice.js';
 import { DayField, dayProblem } from './IceControls.js';
 import type { RulingHandlers, RulingState } from './rulingState.js';
@@ -116,7 +116,9 @@ export function IceManyControl({ items, ice }: { items: readonly DecisionItem[];
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const choices = iceManyChoices(items);
-  if (choices.length === 0 && !open) return null;
+  // Offered while there is something to put on ice from a Tower that keeps ice. Once open, it stays mounted
+  // until Cancel or a press that went, even when the list empties, so its refusal is not lost unseen.
+  if (!open && (choices.length === 0 || !offersIce(items))) return null;
   const request = iceManyRequest(choices, value, new Date());
   const close = () => {
     setOpen(false);

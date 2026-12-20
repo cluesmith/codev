@@ -12,7 +12,6 @@ import { HeldDrafts } from './decisions/HeldDrafts.js';
 import { History } from './decisions/History.js';
 import { attentionCounts } from './decisions/counts.js';
 import { groupByKind, isOnIce, isWaiting, respondingCount, waitingCount } from './decisions/kinds.js';
-import { offersIce } from './decisions/ice.js';
 import { IceManyControl, OnIceGroup } from './decisions/OnIce.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
 import { RequestCard } from './decisions/RequestCard.js';
@@ -145,8 +144,9 @@ function DecisionsBody({ doc, workspaceName, ruling, handlers, form, onOpenSessi
       {doc.problems.map(problem => (
         <div key={problem} className="decisions-notice" role="status">{decisionsFileProblemText(problem, doc.outsideOpen)}</div>
       ))}
-      {/* Spec 2496: above the item groups, while any item is open and this Tower keeps ice. */}
-      {handlers.ice && offersIce(doc.items) && <IceManyControl items={doc.items} ice={handlers.ice} />}
+      {/* Spec 2496: above the item groups, while any item is open and this Tower keeps ice; once open, it stays
+          until closed, so a refusal stays in view after the list empties. */}
+      {handlers.ice && <IceManyControl items={doc.items} ice={handlers.ice} />}
       {shownItems.length > 0 ? (
         // Spec 2209 (D5): by kind, each group in the file's order. An item ruled but not yet closed stays in its group, uncounted.
         groups.map((group) => {

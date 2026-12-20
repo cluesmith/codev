@@ -1503,6 +1503,41 @@ describe('Spec 2496: On ice and Put on ice… on the landing page', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
+  it('stays open with its refusal when the next read leaves no open item, and does not reopen by itself when one comes', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(409, { ok: false, code: 'heading-missing', message: 'Item main-1 is not under ## Open, so nothing was put on ice.' }));
+    const { props, rerender } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [fresh('main-1')])]));
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Put on ice…' })); });
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Put on ice' })).getByRole('button', { name: 'Put on ice' })); });
+    // The list read again: nothing open is left.
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [])]))} />);
+    const dialog = screen.getByRole('alertdialog', { name: 'Put on ice' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('not under ## Open');
+    expect(within(dialog).getByText('No open item is left to put on ice.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Put on ice' })).toBeDisabled();
+    act(() => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' })); });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [fresh('main-4')])]))} />);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it("keeps a refusal with its workspace: when that one leaves the list, it says whose it was, and the choices start again", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(409, { ok: false, code: 'workspace-stopped', message: 'The workspace is stopped, and nothing was put on ice.' }));
+    const { props, rerender } = renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [fresh('main-1')]),
+      decisionsWorkspace('beta', [fresh('main-3'), fresh('web-4')]),
+    ]));
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Put on ice…' })); });
+    const dialog = screen.getByRole('alertdialog', { name: 'Put on ice' });
+    act(() => { fireEvent.change(within(dialog).getByRole('combobox', { name: 'Workspace' }), { target: { value: BETA } }); });
+    act(() => { fireEvent.click(within(dialog).getByRole('radio', { name: "main's open items (1)" })); });
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Put on ice' })); });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The workspace is stopped');
+    // beta leaves the list; alpha is what the dialog now shows.
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [fresh('main-1')])]))} />);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/^beta: The workspace is stopped/);
+    expect(within(dialog).getByRole('radio', { name: 'All open items (1)' })).toBeChecked();
+  });
+
   it('offers no Put on ice… from a Tower whose items carry no onIce', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]));
     expect(screen.queryByRole('button', { name: 'Put on ice…' })).toBeNull();

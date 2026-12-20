@@ -4,7 +4,7 @@
  * that has open items, it asks which workspace first.
  */
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { DecisionItem } from '@cluesmith/codev-types';
 import { ICE_MANY_START, IceManyForm, iceManyChoices, iceManyRequest } from '@cluesmith/codev-workspace-views';
 import type { IceManyValue } from '@cluesmith/codev-workspace-views';
@@ -19,7 +19,10 @@ export interface IceWorkspace {
 }
 
 export interface IceManyDialogProps {
-  /** The workspaces offered, by name; the first is chosen to start with. Never empty. */
+  /**
+   * The workspaces offered, by name; the first is chosen to start with. Not empty when the dialog opens; it may
+   * empty while open (a read leaves no open item), and the dialog then stays, saying so, until closed.
+   */
   workspaces: readonly IceWorkspace[];
   /** Puts `ids` of the workspace at `path` on ice; resolves to null when they went, else to why not. */
   onPut: (path: string, ids: string[], until: string | undefined) => Promise<string | null>;
@@ -28,22 +31,35 @@ export interface IceManyDialogProps {
 
 export function IceManyDialog({ workspaces, onPut, onClose }: IceManyDialogProps) {
   const selectId = useId();
-  const [path, setPath] = useState(workspaces[0].path);
+  const [path, setPath] = useState(workspaces[0]?.path ?? '');
   const [value, setValue] = useState<IceManyValue>(ICE_MANY_START);
   const [sending, setSending] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const workspace = workspaces.find((ws) => ws.path === path) ?? workspaces[0];
-  const choices = iceManyChoices(workspace.items);
+  // A refusal belongs to the workspace it was for: it is not shown against another one.
+  const [refusal, setRefusal] = useState<{ path: string; name: string; text: string } | null>(null);
+  const workspace: IceWorkspace | undefined = workspaces.find((ws) => ws.path === path) ?? workspaces[0];
+  // The chosen workspace left the list: the choices start again on the one now shown.
+  useEffect(() => {
+    if (workspace !== undefined && workspace.path !== path) {
+      setPath(workspace.path);
+      setValue(ICE_MANY_START);
+    }
+  }, [workspace, path]);
+  const choices = workspace !== undefined && workspace.path === path ? iceManyChoices(workspace.items) : [];
   const request = iceManyRequest(choices, value, new Date());
+  const refusalShown = refusal === null ? null
+    : refusal.path === workspace?.path ? refusal.text
+      : workspaces.some((ws) => ws.path === refusal.path) ? null
+        : `${refusal.name}: ${refusal.text}`;
 
   const put = async () => {
-    if (sending || !request.ok) return;
+    if (sending || !request.ok || workspace === undefined) return;
+    const target = workspace;
     setSending(true);
     setRefusal(null);
-    const result = await onPut(workspace.path, request.ids, request.until);
+    const result = await onPut(target.path, request.ids, request.until);
     setSending(false);
     if (result === null) onClose();
-    else setRefusal(result);
+    else setRefusal({ path: target.path, name: target.name, text: result });
   };
 
   return (
@@ -61,7 +77,7 @@ export function IceManyDialog({ workspaces, onPut, onClose }: IceManyDialogProps
         </>
       }
     >
-      {workspaces.length > 1 && (
+      {workspaces.length > 1 && workspace !== undefined && (
         <label className="codev-ice-many-workspace" htmlFor={selectId}>
           <span className="decisions-section-label">Workspace</span>
           <select
@@ -81,7 +97,7 @@ export function IceManyDialog({ workspaces, onPut, onClose }: IceManyDialogProps
       {choices.length > 0
         ? <IceManyForm choices={choices} value={value} onChange={setValue} disabled={sending} />
         : <p className="decisions-ice-many-none">No open item is left to put on ice.</p>}
-      {refusal && <p className="decisions-error" role="alert">{refusal}</p>}
+      {refusalShown && <p className="decisions-error" role="alert">{refusalShown}</p>}
     </AlertDialog>
   );
 }

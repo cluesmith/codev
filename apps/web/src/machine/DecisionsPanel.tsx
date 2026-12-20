@@ -1138,7 +1138,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
           <button type="button" className="codev-machine-decisions__ice-many" onClick={() => setIcingMany(true)}>Put on ice…</button>
         )}
       </header>
-      {icingMany && iceWorkspaces.length > 0 && (
+      {/* Once open it stays until closed, even when no open item is left, so a refusal is seen, and it never
+          reopens by itself when items come back. */}
+      {icingMany && (
         <IceManyDialog workspaces={iceWorkspaces} onPut={putOnIce} onClose={() => setIcingMany(false)} />
       )}
       {/* Issue #2431: there before any ruling, so the line is said when it comes; each line a new node, so the same words are said again. */}

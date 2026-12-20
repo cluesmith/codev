@@ -104,7 +104,9 @@ describe('what waits and what is on ice', () => {
   it('counts an item on ice in no waiting count, and reads one from an older Tower (no field) as not on ice', () => {
     expect(isOnIce(iced(SHIP))).toBe(true);
     expect(isOnIce(SHIP)).toBe(false);
-    const { onIce: _gone, ...older } = SHIP;
+    // An older Tower's item: no `onIce` at all (typed as the reads take it, or TypeScript refuses a weak type).
+    const { onIce: _gone, ...rest } = SHIP;
+    const older: Pick<DecisionItem, 'onIce'> & typeof rest = rest;
     expect(isOnIce(older)).toBe(false);
     expect(isWaiting(older)).toBe(true);
     expect(isWaiting(iced(SHIP))).toBe(false);
@@ -142,7 +144,8 @@ describe('what waits and what is on ice', () => {
 
   it('offers ice only from a Tower whose items carry onIce', () => {
     expect(offersIce([SHIP])).toBe(true);
-    const { onIce: _gone, ...older } = SHIP;
+    const { onIce: _gone, ...rest } = SHIP;
+    const older: Pick<DecisionItem, 'onIce'> = rest as Pick<DecisionItem, 'onIce'>;
     expect(offersIce([older])).toBe(false);
   });
 });
@@ -198,6 +201,24 @@ describe('the card', () => {
     expect(within(card('Ship it?')).getByRole('alert')).toHaveTextContent('written moments ago');
     expect(onIceGroup()).toBeNull();
     expect(within(card('Ship it?')).getByRole('button', { name: 'Put on ice' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('drops a card\'s refusal once the item has moved: put on ice another way, then brought back, it shows none', async () => {
+    host.iceItems.mockResolvedValue({ kind: 'refused', code: 'item-unsettled', message: 'Item main-1 was written moments ago, so nothing was put on ice; press again in a moment.' });
+    show([SHIP]);
+    await press(within(card('Ship it?')).getByRole('button', { name: 'Put on ice' }));
+    expect(within(card('Ship it?')).getByRole('alert')).toHaveTextContent('written moments ago');
+    push([iced(SHIP)]);
+    push([SHIP]);
+    expect(within(card('Ship it?')).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps a card\'s refusal while the item stays as it was', async () => {
+    host.iceItems.mockResolvedValue({ kind: 'refused', code: 'item-unsettled', message: 'Item main-1 was written moments ago, so nothing was put on ice; press again in a moment.' });
+    show([SHIP]);
+    await press(within(card('Ship it?')).getByRole('button', { name: 'Put on ice' }));
+    push([SHIP, PORT]);
+    expect(within(card('Ship it?')).getByRole('alert')).toHaveTextContent('written moments ago');
   });
 
   it('until… opens a day field in place; today is refused there before any request, a later day goes as its 00:00', async () => {
@@ -341,6 +362,23 @@ describe('Put on ice… for several at once', () => {
     expect(count()).toBe('1 waiting');
     await press(within(form).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('group', { name: 'Put on ice' })).toBeNull();
+  });
+
+  it('stays open with its refusal when the re-read leaves no open item, and does not reopen by itself', async () => {
+    host.iceItems.mockResolvedValue({ kind: 'refused', code: 'heading-missing', message: 'Item main-1 is not under ## Open, so nothing was put on ice.' });
+    host.read.mockResolvedValue({ kind: 'document', document: documentOf([]) });
+    show([SHIP]);
+    await press(screen.getByRole('button', { name: 'Put on ice…' }));
+    const form = screen.getByRole('group', { name: 'Put on ice' });
+    await press(within(form).getByRole('button', { name: 'Put on ice' }));
+    expect(host.read).toHaveBeenCalled();
+    expect(within(screen.getByRole('group', { name: 'Put on ice' })).getByRole('alert')).toHaveTextContent('not under ## Open');
+    expect(screen.getByText('No open item is left to put on ice.')).toBeInTheDocument();
+    await press(within(screen.getByRole('group', { name: 'Put on ice' })).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Put on ice' })).toBeNull();
+    push([PORT]);
+    expect(screen.queryByRole('group', { name: 'Put on ice' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Put on ice…' })).toBeInTheDocument();
   });
 
   it('is not offered with no open item', () => {

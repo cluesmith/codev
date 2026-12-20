@@ -160,11 +160,20 @@ export interface RulingState {
   endRefusals: ReadonlyMap<string, string>;
   /** Spec 2496: items whose Put on ice or Bring back is in flight; their cards' actions wait for the answer. */
   icing: ReadonlySet<string>;
-  /** Spec 2496: why an item's last Put on ice or Bring back did not go, by item id. */
-  iceRefusals: ReadonlyMap<string, string>;
+  /**
+   * Spec 2496: why an item's last Put on ice or Bring back did not go, by item id, with whether the item was on
+   * ice when it was refused (true for Bring back). Dropped once the item is gone or is no longer in that state.
+   */
+  iceRefusals: ReadonlyMap<string, IceRefusal>;
   /** Issue #2431: rulings done and not yet told to the page, in the order they were done. */
   done: readonly RulingDone[];
   nextHeldKey: number;
+}
+
+/** Spec 2496: why a Put on ice or Bring back did not go, and whether the item was on ice when it was refused. */
+export interface IceRefusal {
+  text: string;
+  onIce: boolean;
 }
 
 /** Spec 2209: what a card does with the owner's question. */
@@ -324,7 +333,7 @@ function withPress(ruling: RulingState, press: 'ending' | 'tracking', id: string
 }
 
 /** Spec 2496: `ruling` with the Put on ice or Bring back of `ids` in flight or not, and why the last one did not go (or nothing). */
-function withIcing(ruling: RulingState, ids: readonly string[], pressing: boolean, refusal: string | undefined): RulingState {
+function withIcing(ruling: RulingState, ids: readonly string[], pressing: boolean, refusal: IceRefusal | undefined): RulingState {
   const icing = new Set(ruling.icing);
   const iceRefusals = new Map(ruling.iceRefusals);
   for (const id of ids) {
@@ -427,6 +436,7 @@ export function reconcile(
   let questions: Map<string, QuestionDraft> | null = null;
   let replies: Map<string, ReplyDraft> | null = null;
   let endRefusals: Map<string, string> | null = null;
+  let iceRefusals: Map<string, IceRefusal> | null = null;
   const held = [...ruling.held];
   const done = [...ruling.done];
   let nextHeldKey = ruling.nextHeldKey;
@@ -510,11 +520,20 @@ export function reconcile(
     endRefusals ??= new Map(ruling.endRefusals);
     endRefusals.delete(id);
   }
+  // Spec 2496: a card's ice refusal goes once its item is gone or has moved out of the state it was refused in,
+  // so it is not shown again when the item is next put on ice or brought back.
+  for (const [id, refused] of itemsKnown ? ruling.iceRefusals : []) {
+    if (ruling.icing.has(id)) continue;
+    const item = itemOfId(doc, id, gone ?? 'file-missing');
+    if (typeof item !== 'string' && Boolean(item.onIce) === refused.onIce) continue;
+    iceRefusals ??= new Map(ruling.iceRefusals);
+    iceRefusals.delete(id);
+  }
   const sentWithRuling = itemsKnown
     ? ruling.sentWithRuling.filter(note => typeof itemOfId(doc, note.id, gone ?? 'file-missing') !== 'string')
     : ruling.sentWithRuling;
   const notesGone = sentWithRuling.length !== ruling.sentWithRuling.length;
-  if (!drafts && !notKnown && !questions && !replies && !endRefusals && !notesGone) return ruling;
+  if (!drafts && !notKnown && !questions && !replies && !endRefusals && !iceRefusals && !notesGone) return ruling;
   return {
     ...ruling,
     drafts: drafts ?? ruling.drafts,
@@ -522,6 +541,7 @@ export function reconcile(
     questions: questions ?? ruling.questions,
     replies: replies ?? ruling.replies,
     endRefusals: endRefusals ?? ruling.endRefusals,
+    iceRefusals: iceRefusals ?? ruling.iceRefusals,
     held,
     done: done.length === ruling.done.length ? ruling.done : done,
     sentWithRuling: notesGone ? sentWithRuling : ruling.sentWithRuling,
@@ -998,7 +1018,7 @@ export function useRulingState(
    * moves at once; why it did not go is kept on each card (null when it went). Drafts are the store's, by
    * id, so whatever is typed on a card goes with it into and out of On ice.
    */
-  const pressIce = useCallback(async (ids: readonly string[], what: string, send: () => Promise<DecisionRulingResult>): Promise<string | null> => {
+  const pressIce = useCallback(async (ids: readonly string[], onIce: boolean, what: string, send: () => Promise<DecisionRulingResult>): Promise<string | null> => {
     setRuling(prev => withIcing(prev, ids, true, undefined));
     let result: DecisionRulingResult;
     try {
@@ -1008,19 +1028,19 @@ export function useRulingState(
     }
     if (result.kind === 'document') onDocument(result.document);
     const refusal = result.kind === 'document' ? null : result.message;
-    setRuling(prev => withIcing(prev, ids, false, refusal ?? undefined));
+    setRuling(prev => withIcing(prev, ids, false, refusal === null ? undefined : { text: refusal, onIce }));
     return refusal;
   }, [onDocument]);
 
   const onIce = useCallback((item: DecisionItem, until?: string) => {
-    void pressIce([item.id], 'It could not be put on ice', async () => {
+    void pressIce([item.id], false, 'It could not be put on ice', async () => {
       if (!host.iceItems) throw new Error('this page puts nothing on ice');
       return host.iceItems({ ids: [item.id], ...(until !== undefined && { until }) });
     });
   }, [host, pressIce]);
 
   const onUnice = useCallback((item: DecisionItem) => {
-    void pressIce([item.id], 'It could not be brought back', async () => {
+    void pressIce([item.id], true, 'It could not be brought back', async () => {
       if (!host.uniceItems) throw new Error('this page brings nothing back');
       return host.uniceItems({ ids: [item.id] });
     });
@@ -1028,7 +1048,7 @@ export function useRulingState(
 
   // The batch's refusal is the form's to show, not each card's; after one, the document is read again.
   const onIceMany = useCallback(async (ids: readonly string[], until?: string): Promise<string | null> => {
-    const refusal = await pressIce(ids, 'Nothing was put on ice', async () => {
+    const refusal = await pressIce(ids, false, 'Nothing was put on ice', async () => {
       if (!host.iceItems) throw new Error('this page puts nothing on ice');
       return host.iceItems({ ids: [...ids], ...(until !== undefined && { until }) });
     });

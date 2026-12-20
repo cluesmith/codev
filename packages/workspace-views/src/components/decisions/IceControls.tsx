@@ -51,7 +51,7 @@ export function IceControls({ item, ruling, ice }: { item: DecisionItem; ruling:
   const [day, setDay] = useState('');
   const inFlight = ruling.icing.has(item.id);
   const busy = inFlight || ruling.submitting.has(item.id) || ruling.asking.has(item.id) || ruling.notKnown.has(item.id);
-  const refusal = ruling.iceRefusals.get(item.id);
+  const refusal = ruling.iceRefusals.get(item.id)?.text;
 
   if (item.onIce) {
     const when = iceWhen(item.onIce);
