@@ -118,8 +118,9 @@ const DIALOG_FOOTER = /^enter to confirm · esc to (?:cancel|exit)$/iu;
 /** A dialog's selected choice: Claude Code's selection mark, then the choice. */
 const SELECTED_CHOICE = /^❯ \S/u;
 /**
- * A rule across the screen: the top edge of a dialog, or an edge of the composer. Claude Code 2.1.340 draws a
- * dialog's top edge as `─` (U+2500), 2.1.353 as `▔` (U+2594, Issue #2510).
+ * A rule across the screen: the top edge of a dialog, or an edge of the composer. Claude Code draws a panel's top
+ * edge in either glyph, by screen and by version: `─` (U+2500) for the account dialog in 2.1.340, `▔` (U+2594) for it
+ * in 2.1.353 (Issue #2510) and for the sign-in panel already in 2.1.340.
  */
 const RULE = /^(?:─{10,}|▔{10,})$/u;
 /** How far above its footer (in non-empty lines) a dialog's selected choice may sit: its choices, wrapped. */

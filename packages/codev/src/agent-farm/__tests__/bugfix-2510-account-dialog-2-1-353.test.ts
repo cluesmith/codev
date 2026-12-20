@@ -154,6 +154,15 @@ describe('Issue #2510 — a dialog with the account dialog\'s words, in a look C
     expect(notices).toHaveLength(2);
   });
 
+  it('says so from its two first choices alone, when the heading is reworded', async () => {
+    const reworded = (rows: string[]): string[] => topRule('═')(rows)
+      .map((row) => row.replace('This session belongs to another account', 'Account changed'));
+    const { on, logs, notices } = await checked({}, reworded);
+    expect(on.keys).toEqual([]);
+    expect(logs.filter((line) => line.startsWith('WARN') && line.includes('term-1'))).toHaveLength(1);
+    expect(notices).toHaveLength(1);
+  });
+
   it('says nothing of a dialog of unknown kind without those words', async () => {
     const otherWords = (rows: string[]): string[] => topRule('═')(rows).map((row) => row
       .replace('This session belongs to another account', 'Pick one of these')
