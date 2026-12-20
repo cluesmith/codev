@@ -15,3 +15,8 @@ Issue #2508: the conversation view stops at an old reply while the terminal goes
 - Page (`streams.ts`), hardening: a frame the page cannot read ends the connection (never skipped); logged with size and type only; rejoin with backoff; after 3 in a row with no entries read the header says "Behind: the conversation stream could not be read. Reload the page." until entries are read again.
 - Took sibling fixes on the architect's word: 459603ae5 (IDE PATH tests; stream window-allowance test), b7c4bbb03 (shellper spawn test), 7c55e686c (comparer test, without its thread file). 459603ae5 went in before my stream.test.ts changes; its allowance assertion replaced a weaker one of mine.
 - The three 1 MiB tests filled a stalled page's queue with cards; cards are now held, so they fill it with recorded entries.
+
+## PR #2512 (2026-12-20)
+
+- CMAP: gemini APPROVE, claude APPROVE (both HIGH); the architect's Codex review APPROVE. Phone screenshots, line shown and gone, looked at by the architect.
+- On the architect's word, folded two review points into one push: a held card's stale version is no longer written just before its next one (test asserts one write); the `streamsEndedUnread` doc names the stall rule. Known limit put in the PR body: on a link whose queue never empties, a card waits until its end.
