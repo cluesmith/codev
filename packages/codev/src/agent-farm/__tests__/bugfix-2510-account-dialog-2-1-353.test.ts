@@ -113,7 +113,7 @@ async function checked(options: FakeTerminalOptions, draw: (rows: string[]) => s
     await clock.sleep(CHECK_MS);
     await of.check();
   }
-  return { on, logs, notices };
+  return { on, logs, notices, of };
 }
 
 describe('Issue #2510 — Tower answers the dialog drawn under a ▔ rule', () => {
@@ -135,6 +135,23 @@ describe('Issue #2510 — a dialog with the account dialog\'s words, in a look C
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain('main (demo)');
     for (const text of [...said, ...notices]) expect(text).not.toMatch(/@/u);
+  });
+
+  it('says it again at the next appearance, once the input box has been read in between', async () => {
+    const { on, logs, notices, of } = await checked({}, topRule('═'), 2);
+    on.override = (rows) => (on.shown === 'dialog' ? topRule('═')(rows) : rows);
+    const step = async (): Promise<void> => {
+      await clock.sleep(CHECK_MS);
+      await of.check();
+    };
+    on.show('box');
+    await step();
+    on.show('dialog');
+    await step();
+    await step();
+    expect(on.keys).toEqual([]);
+    expect(logs.filter((line) => line.startsWith('WARN') && line.includes('term-1'))).toHaveLength(2);
+    expect(notices).toHaveLength(2);
   });
 
   it('says nothing of a dialog of unknown kind without those words', async () => {
