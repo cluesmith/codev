@@ -11,22 +11,22 @@ plan_phases:
     status: complete
   - id: tree_slot
     title: MachineTreeSection action and content slot; LiveSession
-    status: in_progress
+    status: complete
   - id: browser_and_docs
     title: Browser test at phone and wide widths; docs
-    status: pending
-current_plan_phase: tree_slot
+    status: in_progress
+current_plan_phase: browser_and_docs
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:52:14.339Z'
-updated_at: '2026-12-20T00:04:57.862Z'
+updated_at: '2026-12-20T00:05:11.091Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-19T22:09:36.172Z'
@@ -37,3 +37,5 @@ context_refreshes:
   - boundary: plan-phase:tree_slot
     offered_at: '2026-12-19T23:45:55.643Z'
     acknowledged_at: '2026-12-19T23:46:54.586Z'
+  - boundary: plan-phase:browser_and_docs
+    offered_at: '2026-12-20T00:05:11.063Z'
