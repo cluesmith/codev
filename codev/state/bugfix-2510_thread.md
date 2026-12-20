@@ -16,3 +16,12 @@
   notice per appearance (reset when the input box is read again). No keys, no account named.
 - Process slip, mine: I wrote the test and fix before running `porch done` on investigate. Reported it in the PR.
 - No Tower restart, no account switch: unit tests and fixtures only, per the architect.
+
+## 2026-12-20 — porch `tests` check blocked
+
+- Full suite on this machine: 4 failures in files this PR does not touch. Three were the IDE PATH tests, which used
+  `/usr/bin` as "another directory" and fail where Node lives in `/usr/bin` (here). Fixed in place: a stand-in dir.
+- The fourth, `conversation/__tests__/stream.test.ts` "a page that stops in the middle of a large window…"
+  (`expected 0 to be greater than 6291456`), fails here every run, alone too; Spec 2105 recorded it as passing in CI
+  and failing locally. Not a small clear fix and outside this bug, so porch's `tests` check cannot pass here:
+  asked the architect.
