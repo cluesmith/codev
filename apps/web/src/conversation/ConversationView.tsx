@@ -102,8 +102,13 @@ const NO_LINES: LineChannelSnapshot | null = null;
 const NOT_SEEN: LineSeen = { seen: 'no' };
 const NO_KEYS: readonly number[] = [];
 
-/** The header's few words for a stream that is not live. */
-function streamWords(snapshot: FeedSnapshot, now: number): string {
+/** Issue #2508: what the header says while the stream cannot be read, and what the person can do. */
+export const UNREADABLE_WORDS = 'Behind: the conversation stream could not be read. Reload the page.';
+
+/** The header's few words for a stream that is not live, or that cannot be read. */
+export function streamWords(snapshot: Pick<FeedSnapshot, 'status' | 'retryAt' | 'unreadable'>, now: number): string {
+  // Still trying, with backoff: said until entries are read again. Not over a view handed back.
+  if (snapshot.unreadable && snapshot.status !== 'unsupported' && snapshot.status !== 'misfit') return UNREADABLE_WORDS;
   switch (snapshot.status) {
     case 'idle':
     case 'connecting':

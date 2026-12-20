@@ -31,6 +31,13 @@
  * console, so this guard never hides a fault in Tower. A reply block whose record is slower than the
  * next block's start goes too, and its text is back as an entry when the record comes.
  *
+ * A frame the page cannot read (issue #2508: its data is not one event's JSON, as when the road between
+ * Tower and the page cuts a large frame short or joins two answers) ends its connection at once: nothing
+ * after it is handled, so a `state` never goes in past an `entries` that was lost, and the page rejoins
+ * by cursor with the usual backoff. It is said on the console, with sizes and the event's type only.
+ * After `UNREADABLE_AFTER` such connections in a row with no entries read, the feed is `unreadable`, and
+ * the view says the conversation is behind; the next entries read take that back.
+ *
  * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2), or
  * to the workspace's base the feed was first asked for with (Spec 2294).
  */
@@ -61,6 +68,11 @@ export const BACKOFF_MAX_MS = 15_000;
  * sooner keeps doubling it, so a Tower that says `hello` and drops at once is not asked every second.
  */
 export const STEADY_MS = BACKOFF_MAX_MS;
+/**
+ * Connections in a row that ended on a frame the page could not read, with no entries read, before the
+ * view says it is behind (issue #2508). Each is rejoined with the usual backoff.
+ */
+export const UNREADABLE_AFTER = 3;
 /** Tower pings every 15 s: a stream silent for three pings is taken as dropped. */
 export const SILENCE_MS = 45_000;
 /**
@@ -141,6 +153,11 @@ export interface FeedSnapshot {
   misfit: { reason: string; version: string } | null;
   /** When the next reconnect is due (epoch ms), while `reconnecting`. */
   retryAt: number | null;
+  /**
+   * Issue #2508: the last `UNREADABLE_AFTER` connections each ended on a frame the page could not read,
+   * with no entries read: what the page holds may be behind the record.
+   */
+  unreadable: boolean;
 }
 
 /** What the streams use from the page; tests give their own. */
@@ -189,6 +206,7 @@ const INITIAL: FeedSnapshot = {
   swapped: { ids: [], revision: 0 },
   misfit: null,
   retryAt: null,
+  unreadable: false,
 };
 
 /** One terminal's conversation, as the page holds it. */
@@ -219,6 +237,8 @@ export class ConversationFeed {
    * recorded still counts as a swap, so "Reply complete" is said when its entry comes.
    */
   private readonly guardDropped = new Set<string>();
+  /** Connections in a row that ended on a frame the page could not read, since entries were last read. */
+  private damagedInARow = 0;
   /** Set by the manager: read the window again (a page back found the cursor stale, R3.6). */
   onStale: (() => void) | null = null;
 
@@ -244,6 +264,15 @@ export class ConversationFeed {
   /** Read the window afresh on the next connect. */
   forgetCursor(): void {
     this.cursor = null;
+  }
+
+  /**
+   * A connection ended on a frame the page could not read (issue #2508); the manager rejoins by cursor.
+   * Past `UNREADABLE_AFTER` in a row with no entries read, the view says it is behind.
+   */
+  streamDamaged(): void {
+    this.damagedInARow += 1;
+    if (this.damagedInARow >= UNREADABLE_AFTER && !this.state.unreadable) this.update({ unreadable: true });
   }
 
   /** The stream's state changes (the manager's). */
@@ -497,6 +526,9 @@ export class ConversationFeed {
   }
 
   private entries(event: ConversationEntriesEvent): void {
+    // Entries read: the stream is readable again (issue #2508).
+    this.damagedInARow = 0;
+    if (this.state.unreadable) this.update({ unreadable: false });
     if (event.initial) {
       // A window (on connect, after a reset, or for a new session) replaces everything held (R3.5).
       this.dropEntries();
@@ -538,7 +570,7 @@ class StreamConnection {
   constructor(
     private readonly feed: ConversationFeed,
     private readonly deps: StreamDeps,
-    private readonly ended: (outcome: 'dropped' | 'stopped') => void,
+    private readonly ended: (outcome: Outcome) => void,
     private readonly heardHello: () => void,
   ) {}
 
@@ -557,7 +589,7 @@ class StreamConnection {
   }
 
   private async read(url: string): Promise<void> {
-    let outcome: 'dropped' | 'stopped' = 'dropped';
+    let outcome: Outcome = 'dropped';
     try {
       const response = await this.deps.fetch(url, {
         headers: { ...getAuthHeaders(), Accept: 'text/event-stream' },
@@ -570,7 +602,7 @@ class StreamConnection {
     this.finish(outcome);
   }
 
-  private async frames(body: ReadableStream<Uint8Array>): Promise<'dropped' | 'stopped'> {
+  private async frames(body: ReadableStream<Uint8Array>): Promise<Outcome> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -582,8 +614,15 @@ class StreamConnection {
       const frames = buffer.split('\n\n');
       buffer = frames.pop() ?? '';
       for (const frame of frames) {
-        const event = parseFrame(frame);
-        if (event === null) continue;
+        const read = readFrame(frame);
+        if (read === null) continue;
+        if ('damaged' in read) {
+          // Issue #2508: never go on past a frame that could not be read; rejoin by cursor instead.
+          warnDamaged(this.feed.terminalId, read.damaged);
+          void reader.cancel().catch(() => {});
+          return 'damaged';
+        }
+        const event = read.event;
         const next = this.feed.handle(event);
         if (event.type === 'hello' && event.supported) this.heardHello();
         if (next === 'stop') {
@@ -594,7 +633,7 @@ class StreamConnection {
     }
   }
 
-  private finish(outcome: 'dropped' | 'stopped'): void {
+  private finish(outcome: Outcome): void {
     if (this.done) return;
     this.done = true;
     this.disarmSilence();
@@ -621,22 +660,43 @@ function warnDropped(id: string, why: string): void {
   console.warn(`[conversation] live card ${id} dropped: ${why}`);
 }
 
-/** One SSE frame's event, or null when it holds no JSON `data`. */
-export function parseFrame(frame: string): ConversationStreamEvent | null {
+/** How a connection ended: the stream dropped, the view was handed back, or a frame could not be read. */
+type Outcome = 'dropped' | 'stopped' | 'damaged';
+
+/** What is said of a frame that could not be read: never its text. */
+export interface DamagedFrame {
+  /** The frame's length, in characters. */
+  chars: number;
+  /** Its event's type, when the start of its data names one; else null. */
+  type: string | null;
+}
+
+/**
+ * One SSE frame: its event; null when it holds no `data` (a comment); `damaged` when its data is not one
+ * event's JSON (issue #2508).
+ */
+export function readFrame(frame: string): { event: ConversationStreamEvent } | { damaged: DamagedFrame } | null {
   const data = frame
     .split('\n')
     .filter(line => line.startsWith('data:'))
     .map(line => line.slice(line.startsWith('data: ') ? 6 : 5))
     .join('\n');
   if (data === '') return null;
+  let event: unknown;
   try {
-    const event = JSON.parse(data) as unknown;
-    return typeof event === 'object' && event !== null && typeof (event as { type?: unknown }).type === 'string'
-      ? event as ConversationStreamEvent
-      : null;
+    event = JSON.parse(data);
   } catch {
-    return null;
+    event = undefined;
   }
+  if (typeof event === 'object' && event !== null && typeof (event as { type?: unknown }).type === 'string') {
+    return { event: event as ConversationStreamEvent };
+  }
+  return { damaged: { chars: frame.length, type: /^\s*\{\s*"type"\s*:\s*"([a-z-]{1,32})"/.exec(data)?.[1] ?? null } };
+}
+
+/** A frame the page could not read (issue #2508): said with its size and type, never its text. */
+function warnDamaged(terminalId: string, frame: DamagedFrame): void {
+  console.warn(`[conversation] ${terminalId}: a stream frame of ${frame.chars} characters could not be read (event ${frame.type ?? 'not named'}); rejoining by cursor`);
 }
 
 /** A feed's stream as the manager keeps it. */
@@ -783,7 +843,7 @@ export class ConversationStreams {
     connection.open();
   }
 
-  private ended(feed: ConversationFeed, connection: StreamConnection, outcome: 'dropped' | 'stopped'): void {
+  private ended(feed: ConversationFeed, connection: StreamConnection, outcome: Outcome): void {
     const link = this.links.get(feed);
     if (link === undefined || link.connection !== connection) return;
     link.connection = null;
@@ -792,6 +852,7 @@ export class ConversationStreams {
       this.discard(feed);
       return;
     }
+    if (outcome === 'damaged') feed.streamDamaged();
     // A steady stream's drop starts the delay afresh; one that dropped soon after `hello` does not.
     if (link.helloAt !== null && this.deps.now() - link.helloAt >= STEADY_MS) link.backoff = BACKOFF_FIRST_MS;
     link.helloAt = null;
