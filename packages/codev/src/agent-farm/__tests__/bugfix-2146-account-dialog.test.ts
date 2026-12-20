@@ -47,7 +47,7 @@ const QUOTED = 'claude-account-dialog-quoted-168x83.negative.txt';
 /** Issue #2286's: the recorded dialog with a line under it (`bugfix-2286-dialog-trailing-line.test.ts`). */
 const TRAILING_LINE = 'claude-account-dialog-trailing-line-168x103.txt';
 /** Issue #2510's: the 2.1.353 dialog's rows, as read off the screen (`bugfix-2510-account-dialog-2-1-353.test.ts`). */
-const ROWS_2_1_353 = 'claude-account-dialog-2.1.353-200x40.rows.txt';
+const ROWS_2_1_353 = ['claude-account-dialog-2.1.353-200x40.rows.txt', 'claude-account-confirm-2.1.353-200x40.rows.txt'];
 
 function fixture(name: string): string {
   return fs.readFileSync(path.join(FIXTURES, name), 'utf8');
@@ -93,8 +93,8 @@ function written(lines: readonly string[]): string {
 const ACCOUNT_WORDS = recognisedScreenWords('dialog:account')!;
 
 describe('Issue #2146 — the fixtures', () => {
-  it('are the two recorded draws, the quoted negative, #2286\'s line under the dialog, and #2510\'s 2.1.353 rows', () => {
-    expect(fs.readdirSync(FIXTURES).sort()).toEqual([...RECORDED, QUOTED, TRAILING_LINE, ROWS_2_1_353].sort());
+  it('are the two recorded draws, the quoted negative, #2286\'s line under the dialog, and #2510\'s 2.1.353 dialog and confirming-screen rows', () => {
+    expect(fs.readdirSync(FIXTURES).sort()).toEqual([...RECORDED, QUOTED, TRAILING_LINE, ...ROWS_2_1_353].sort());
   });
 
   it('carry no real account, machine path or workspace: every address is at a reserved example domain', () => {

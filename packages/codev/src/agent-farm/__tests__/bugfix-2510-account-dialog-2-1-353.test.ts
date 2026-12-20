@@ -25,6 +25,9 @@ import { SessionScreen } from '../../terminal/session-screen.js';
 import { DOWN, ENTER, FakeClock, FakeTerminal, LOGGED_IN_AS, UP, type FakeTerminalOptions } from './helpers/account-dialog-terminal.js';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'dialogs', 'claude-account-dialog-2.1.353-200x40.rows.txt');
+/** The confirming screen after "Continue, and don't ask again", captured the same way on a second run (mark on "Go Back"). */
+const CONFIRM_FIXTURE = path.join(import.meta.dirname, 'fixtures', 'dialogs', 'claude-account-confirm-2.1.353-200x40.rows.txt');
+const rowsOf = (file: string): string[] => fs.readFileSync(file, 'utf8').replace(/\n$/u, '').split('\n');
 const STARTED = 'uuuuu@example.com';
 const LOGGED_IN = 'vvvvvvvvvvv@example.org';
 
@@ -46,6 +49,21 @@ describe('Issue #2510 — the 2.1.353 account dialog, recognised', () => {
     const text = fs.readFileSync(FIXTURE, 'utf8');
     expect(text.split('\n')[0]).toMatch(/^▔{200}$/u);
     expect(text.match(/[\w.+-]+@[\w.-]+/gu)?.every((address) => address === STARTED || address === LOGGED_IN)).toBe(true);
+  });
+
+  it('the confirming screen\'s fixture too: a ▔ top rule, placeholder addresses only, the mark on "Go Back"', () => {
+    const rows = rowsOf(CONFIRM_FIXTURE);
+    expect(rows[0]).toMatch(/^▔{200}$/u);
+    expect(rows).toContain('  ❯ Go Back');
+    const addresses = rows.join('\n').match(/[\w+-]+(?:\.[\w+-]+)*@[\w-]+(?:\.[\w-]+)*/gu) ?? [];
+    expect(addresses.length).toBeGreaterThan(0);
+    expect(addresses.every((address) => address === STARTED || address === LOGGED_IN)).toBe(true);
+  });
+
+  it('reads the captured confirming screen as the recorded one, mark on "Go Back", both accounts right', () => {
+    const screen = ['⏺ All checks passed.', '', ...rowsOf(CONFIRM_FIXTURE)].join('\n');
+    expect(recognizeDialog('claude', screen)).toBe('choice');
+    expect(readAccountConfirm('claude', screen)).toEqual({ startedAs: STARTED, loggedInAs: LOGGED_IN, mark: 'go-back', exact: true });
   });
 
   it('names it the account dialog, and reads it as the recorded one, mark on "Exit Claude Code"', () => {
@@ -121,6 +139,52 @@ describe('Issue #2510 — Tower answers the dialog drawn under a ▔ rule', () =
     const { on, notices } = await checked({}, topRule('▔'));
     expect(on.keys).toEqual([DOWN, DOWN, DOWN, ENTER, UP, ENTER]);
     expect(notices).toEqual(['main (demo): answered, and the dialog closed.']);
+  });
+});
+
+/**
+ * The two captured screens, drawn by the stand-in in place of its own: the selection mark where the stand-in has it.
+ * The dialog's four choices are its rows 6 to 9, the confirming screen's two are its rows 6 and 7.
+ */
+function captured(on: FakeTerminal): (rows: string[]) => string[] {
+  const remark = (rows: string[], from: number, count: number): string[] => rows.map((row, i) => {
+    if (i < from || i >= from + count) return row;
+    return `  ${i - from === on.mark ? '❯' : ' '} ${row.trim().replace(/^❯ /u, '')}`;
+  });
+  return (rows) => {
+    if (on.shown === 'dialog') return ['⏺ All checks passed.', '', ...remark(rowsOf(FIXTURE), 6, 4)];
+    if (on.shown === 'confirm') return ['⏺ All checks passed.', '', ...remark(rowsOf(CONFIRM_FIXTURE), 6, 2)];
+    return rows;
+  };
+}
+
+describe('Issue #2510 — Tower answers both captured 2.1.353 screens, end to end', () => {
+  it('the dialog, then the confirming screen with its mark on "Go Back": Up to "Continue", Enter, and it closes', async () => {
+    const on = new FakeTerminal(clock, { cols: 200, afterEnter: 'confirm', startedAs: STARTED, loggedInAs: LOGGED_IN });
+    on.override = captured(on);
+    on.draw();
+    await clock.sleep(0);
+    const notices: string[] = [];
+    const logs: string[] = [];
+    const seen: string[] = [];
+    on.onKey = () => { seen.push(`${on.shown}:${on.mark}`); };
+    const of = new AccountDialogCheck({
+      setting: () => ({ choose: CLAUDE_ACCOUNT_DIALOG_CHOICE, accounts: [LOGGED_IN] }),
+      terminals: () => [on.terminal],
+      logDir,
+      log: (level, message) => logs.push(`${level} ${message}`),
+      notify: (notice) => notices.push(notice.body),
+      clock,
+      after: (ms, fn) => clock.after(ms, fn),
+    });
+    await clock.sleep(CHECK_MS);
+    await of.check();
+    // Down three times to the last choice, Enter; the confirming screen comes up on "Go Back" (mark 1), Up, Enter.
+    expect(on.keys).toEqual([DOWN, DOWN, DOWN, ENTER, UP, ENTER]);
+    expect(seen[4]).toBe('confirm:1');
+    expect(on.shown).toBe('box');
+    expect(notices).toEqual(['main (demo): answered, and the dialog closed.']);
+    expect(logs.some((line) => line.startsWith('INFO') && line.includes('outcome closed'))).toBe(true);
   });
 });
 
