@@ -141,17 +141,14 @@ describe('compareVersions', () => {
 describe('buildIdeServerEnv', () => {
   const nodeDir = dirname(process.execPath);
 
-  /** A directory that is never Node's own: where Node is installed in /usr/bin, that one would fold into it (#2510). */
-  const OTHER_BIN = '/srv/other-tools/bin';
-
   it('prepends the running Node directory to PATH', () => {
-    const env = buildIdeServerEnv({ PATH: [OTHER_BIN, '/bin'].join(delimiter) });
-    expect(env.PATH.split(delimiter)).toEqual([nodeDir, OTHER_BIN, '/bin']);
+    const env = buildIdeServerEnv({ PATH: ['/usr/bin', '/bin'].join(delimiter) });
+    expect(env.PATH.split(delimiter)).toEqual([nodeDir, '/usr/bin', '/bin']);
   });
 
   it('moves the Node directory to the front when it appears later, without duplicating it', () => {
-    const env = buildIdeServerEnv({ PATH: [OTHER_BIN, nodeDir, '/bin', nodeDir].join(delimiter) });
-    expect(env.PATH.split(delimiter)).toEqual([nodeDir, OTHER_BIN, '/bin']);
+    const env = buildIdeServerEnv({ PATH: ['/usr/bin', nodeDir, '/bin', nodeDir].join(delimiter) });
+    expect(env.PATH.split(delimiter)).toEqual([nodeDir, '/usr/bin', '/bin']);
   });
 
   it.skipIf(posixStubsOnly)('sets PATH when the base env has none', () => {
