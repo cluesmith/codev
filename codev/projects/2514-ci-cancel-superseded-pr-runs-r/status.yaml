@@ -1,0 +1,14 @@
+id: '2514'
+title: ci-cancel-superseded-pr-runs-r
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-20T01:36:49.766Z'
+updated_at: '2026-12-20T01:36:49.813Z'
