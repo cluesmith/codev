@@ -71,9 +71,27 @@ The project's consultation lanes are `codex` and `claude` (`.codev/config.json` 
 - **Concern**: Duplicate ids → **Addressed**: `iceNow` leaves out an id with more than one open stay.
 - **Concern**: Phase 2 too large → **Addressed**: the sweep became its own phase (seven in all).
 
-### PR Phase
+### PR Phase (Round 1)
 
-Recorded after the PR consultation round.
+Porch's PR lanes were `codex` and `gemini`.
+
+#### Codex — REQUEST_CHANGES
+- **Concern**: `readIceUntil` took a loose prefix plus `Date.parse`, so it accepted a time with no zone (read in Tower's local zone) and a day the calendar lacks (31 February) → **Addressed**: the strict `parseInstant` already used by the follow-up route. Tests cover a zone-less time and 31 February; both failed on the old route.
+- **Concern**: `now` was taken before the asynchronous file read, so a date could come during the read and still be stored → **Addressed**: the format is checked first; `now` is taken after the read, just before the synchronous transaction, and "in the future" is judged then. A test moves the clock during the read; it failed on the old route.
+
+#### Gemini — APPROVE
+- No concerns. Its output warns that the repository moved during the review (#1649). That was my own two fix commits for the Codex points, made while the lane ran, not the consultant.
+
+### Architect's integration review (Codex and Gemini lanes, checked by the architect)
+
+- **Concern**: The rule route wrote the ruling to the file, then saved the `OFF ICE` line outside any `try`. If the inbox save threw, the answer stayed written but the request failed, `threads.log.ruled` and the 200 were skipped, and the line was lost → **Addressed**: the ice step is caught; the item still comes off ice (with no line) and an ERROR log says its architect is not told; the record, the 200 and the notice always follow. A test throws from the inbox save with no Attention log on the threads, so the route itself must end the ice; it failed on the old route.
+- **Concern**: The zone-less `until` → **Addressed** (as Codex 1).
+- **Concern**: The landing page's Put on ice… dialog rendered on `icingMany && iceWorkspaces.length > 0`. When a read left no open item, it unmounted with `icingMany` still true: the refusal was never seen, and the dialog reopened by itself when an item came. With several workspaces, a refusal could be shown against another workspace. The workspace tab's control had the same shape (`offersIce([])` unmounted it) → **Addressed**: once open, both stay until closed, saying "No open item is left to put on ice." with the refusal. In the landing dialog a refusal belongs to its workspace: it shows only for that one, or, when that workspace has left the list, with its name; the choices then start again on the workspace now shown. View tests for each failed on the old code.
+- **Concern** (small): A ruling in the seconds after an item's date, before the sweep, ended its record `answered` with no line → **Addressed**: `endOnIce` (the rule route's claim and Bring back) claims a past-due record as `date` first, with its `OFF ICE … its date came` line, as `iceItems` does; the log's hook for a word written by hand records such a record as ended by its date (no line, as before). The sweep's race test now expects that one line from the press, and none from the sweep.
+- **Concern** (small): `reconcile` pruned `endRefusals` but not `iceRefusals`, so an old refusal could show when the item was next parked → **Addressed**: each ice refusal records whether the item was on ice when refused, and `reconcile` drops it once the item is gone or no longer in that state. A view test parks the item another way and brings it back: no refusal; a control keeps it while the item is unchanged.
+- Not asked for: the tab badge's note with no registered architect.
+
+Also fixed in passing: two type errors in `DecisionsView.ice.test.tsx` (an item with `onIce` removed is a weak type to TypeScript), from the views phase; the tests' behaviour is unchanged.
 
 ## Lessons Learned
 
