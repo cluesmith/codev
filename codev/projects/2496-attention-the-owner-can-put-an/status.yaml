@@ -20,22 +20,22 @@ plan_phases:
     status: complete
   - id: views
     title: The card action, the On ice list and the batch control in both pages
-    status: in_progress
+    status: complete
   - id: docs_e2e
     title: Docs in both trees and the browser run at phone and desktop width
-    status: pending
-current_plan_phase: views
+    status: in_progress
+current_plan_phase: docs_e2e
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-19T21:56:06.653Z'
-updated_at: '2026-12-20T00:44:46.500Z'
+updated_at: '2026-12-20T00:44:52.129Z'
 context_refreshes:
   - boundary: plan-phase:tower
     offered_at: '2026-12-19T22:55:41.416Z'
@@ -52,3 +52,5 @@ context_refreshes:
   - boundary: plan-phase:views
     offered_at: '2026-12-20T00:22:38.359Z'
     acknowledged_at: '2026-12-20T00:23:23.819Z'
+  - boundary: plan-phase:docs_e2e
+    offered_at: '2026-12-20T00:44:52.087Z'
