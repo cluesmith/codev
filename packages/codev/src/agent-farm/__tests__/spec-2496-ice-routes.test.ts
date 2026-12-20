@@ -309,6 +309,28 @@ describe('Spec 2496 — coming off ice', () => {
     ]);
   });
 
+  it('a ruling whose OFF ICE line cannot be saved still answers 200, comes off ice, and says the line is lost', async () => {
+    const doc = await get();
+    await ice({ ids: ['main-1'] });
+    failSave = true;
+    const item = doc.items.find((i) => i.id === 'main-1')!;
+    const r = makeRes();
+    // No log on the threads: the route itself must end the ice, not the log's hook.
+    const unlogged = { ...ports(), log: undefined };
+    await handleDecisionsRule(makeReq({ id: 'main-1', word: 'accept', fingerprint: item.fingerprint }), r.res, workspace, log, async () => {}, unlogged, async () => [], ports());
+    expect(r.status()).toBe(200);
+    expect(r.json()).toMatchObject({ ok: true });
+    failSave = false;
+    const after = await get();
+    expect(after.items.find((i) => i.id === 'main-1')?.currentRuling).toBe('accept');
+    expect(onIce(after, 'main-1')).toBeNull();
+    expect(saved().map((m) => m.body)).toEqual(['ON ICE main-1: parked by the owner, not answered']);
+    expect(log).toHaveBeenCalledWith('ERROR', expect.stringContaining('its architect is not told it came off ice'));
+    const t = makeRes();
+    await handleDecisionsThread(t.res, workspace, 'main-1', ports());
+    expect(t.json().thread).toMatchObject({ ice: [{ endedBy: 'answered' }] });
+  });
+
   it('closing it ends it, with no line; the thread keeps when it was on ice', async () => {
     await get();
     await ice({ ids: ['main-1'] });

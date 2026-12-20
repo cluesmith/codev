@@ -452,7 +452,22 @@ export async function handleDecisionsRule(
   const written = parseDecisions(outcome.text);
   // Spec 2496: an item answered while on ice comes off it, and its architect is told, before the log records the
   // ruling: the log would end its time on ice too, and tell nobody.
-  const offIce = inbox ? saveIceLines(threads, inbox, (save) => endAnswered(threads.db, { workspacePath: threads.workspacePath, itemId: ruling.id, now: Date.now() }, save)) : null;
+  // The ruling is already in the file, so a failure here must not fail the press: the item still comes off
+  // ice, with no line, and the loss is said loudly.
+  let offIce: { saved: SavedIceLine[] } | null = null;
+  if (inbox) {
+    const off = { workspacePath: threads.workspacePath, itemId: ruling.id };
+    try {
+      offIce = saveIceLines(threads, inbox, (save) => endAnswered(threads.db, { ...off, now: Date.now() }, save));
+    } catch (err) {
+      log('ERROR', `Attention ruling for ${ruling.id} was written, but its OFF ICE line could not be saved, so its architect is not told it came off ice: ${(err as Error).message}`);
+      try {
+        endAnswered(threads.db, { ...off, now: Date.now() }, () => {});
+      } catch (endErr) {
+        log('ERROR', `Attention ruling for ${ruling.id} was written, but its time on ice could not be ended here (the log ends it with the ruling): ${(endErr as Error).message}`);
+      }
+    }
+  }
   threads.log?.ruled(written.version, outcome.text, ruling.id);
   send(res, 200, { ok: true, document: await documentForPage(toDecisionsDocument(written, displayPath), threads, stuck) });
   if (offIce && inbox) await offerIceLines(offIce.saved, inbox, log);
