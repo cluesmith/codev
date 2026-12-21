@@ -280,6 +280,32 @@ describe('finished builders', () => {
   });
 });
 
+describe("Issue #2492: each agent row's read row, for a host's hooks", () => {
+  it('carries the read row of every builder, finished ones too, and of every live architect', () => {
+    const live = builder('a-1', { terminalId: 'term-b1', harness: 'codex' });
+    const done = builder('a-2', { protocolPhase: 'verified', phase: 'verified' });
+    const main = architect('main', { terminalId: 'term-a', harness: 'claude' });
+    const ws = only(tree([workspace('codev', { architects: [main], builders: [live, done] })]));
+    const node = architectNamed(ws, 'main');
+    expect(node.row).toBe(main);
+    expect(node.builders.map((b) => b.row)).toEqual([live]);
+    expect(node.builders[0].row).toBe(live);
+    expect(node.finished?.builders[0].row).toBe(done);
+  });
+
+  it('gives no row to "no architect", a recorded owner that is not running, or one yet to start', () => {
+    const ws = only(tree([workspace('codev', {
+      architects: [architect('review')],
+      architectsNotStarted: [{ name: 'later', words: 'waits for its first message' }],
+      builders: [builder('a-1', { spawnedByArchitect: 'gone' }), builder('a-2', { spawnedByArchitect: null })],
+    })]));
+    expect(architectNamed(ws, 'review').row).not.toBeNull();
+    expect(architectNamed(ws, 'gone').row).toBeNull();
+    expect(architectNamed(ws, 'later').row).toBeNull();
+    expect(architectNamed(ws, null).row).toBeNull();
+  });
+});
+
 describe('workspace rows (R5)', () => {
   it('summarises architects and builders', () => {
     const t = tree([

@@ -89,6 +89,7 @@ import {
   SharedMachineAgentsRead,
   readMachineAgents,
   machineAgentsReport,
+  withoutLiveTerminals,
   type MachineAgentsSources,
   type MachineAgentsWorkspaceSource,
 } from '../servers/machine-agents.js';
@@ -108,14 +109,17 @@ const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, running: true, lastUsed: true, error: true, architects: true, builders: true,
   // `architectsNotStarted` (Spec 2178) is there only when an architect has yet to start.
 } satisfies Record<Exclude<keyof MachineAgentsWorkspace, 'architectsNotStarted'>, true>).sort();
+// `terminalId` and `harness` (Issue #2492) are there only for a live writable session, which these
+// fixtures' sessions are not.
+type LiveTerminalField = 'terminalId' | 'harness';
 const ARCHITECT_FIELDS = Object.keys({
   name: true, tabId: true, agentState: true, lastDataAt: true,
-} satisfies Record<keyof MachineArchitectRow, true>).sort();
+} satisfies Record<Exclude<keyof MachineArchitectRow, LiveTerminalField>, true>).sort();
 const BUILDER_FIELDS = Object.keys({
   id: true, roleId: true, tabId: true, issueId: true, issueTitle: true, protocol: true, phase: true, protocolPhase: true,
-  planPhases: true, progress: true, estimate: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
+  planPhases: true, progress: true, estimate: true, estimateAt: true, estimateChangedAt: true, phaseSince: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
   worktreePath: true, pr: true, agentState: true, lastDataAt: true,
-} satisfies Record<keyof MachineBuilderRow, true>).sort();
+} satisfies Record<Exclude<keyof MachineBuilderRow, LiveTerminalField>, true>).sort();
 const PR_FIELDS = Object.keys({ number: true, merged: true, draft: true } satisfies Record<keyof MachineBuilderPr, true>).sort();
 
 const NOW = new Date('2026-12-02T12:00:00.000Z');
@@ -216,7 +220,11 @@ function writeBuilderRows(workspacePath: string, rows: Array<{ worktree: string;
   db.close();
 }
 
-function sources(list: StandInWorkspace[], cache = new OverviewCache()): MachineAgentsSources {
+function sources(
+  list: StandInWorkspace[],
+  cache = new OverviewCache(),
+  harnessOf: MachineAgentsSources['harnessOf'] = () => null,
+): MachineAgentsSources {
   // Keyed the way Tower keys its terminals (workspaceKey).
   const byPath = new Map(list.map((w) => [workspaceKey(w.source.workspacePath), w.terminals]));
   return {
@@ -228,6 +236,7 @@ function sources(list: StandInWorkspace[], cache = new OverviewCache()): Machine
     },
     sessions: () => sessionLookup,
     forgeFacts: (root) => cache.peekForgeFacts(root),
+    harnessOf,
     now: () => NOW,
   };
 }
@@ -377,6 +386,22 @@ describe('Spec 2045 — the machine agents read', () => {
     expect(builderOf(codev, 'spir-101').estimate).toBeNull();
     // The computed figure is still on the wire, unchanged by the estimate.
     expect(builderOf(codev, 'spir-102').progress).toBeGreaterThan(0);
+  });
+
+  it("Spec 2492: a builder's timing facts from its estimate record and porch's phase_since, null where unrecorded", async () => {
+    const list = statusReport();
+    const projectDir = path.join(list[0].source.workspacePath, '.builders', 'spir-102', 'codev', 'projects', '102-x');
+    const statusPath = path.join(projectDir, 'status.yaml');
+    fs.writeFileSync(statusPath, `${fs.readFileSync(statusPath, 'utf-8').trimEnd()}\nphase_since: '2026-12-02T09:00:00.000Z'\n`);
+    writeEstimate(projectDir, 30, new Date('2026-12-02T10:00:00.000Z'));
+    writeEstimate(projectDir, 30, new Date('2026-12-02T11:00:00.000Z'));
+    const [codev] = (await readMachineAgents(sources(list))).workspaces;
+    expect(builderOf(codev, 'spir-102')).toMatchObject({
+      estimateAt: '2026-12-02T11:00:00.000Z',
+      estimateChangedAt: '2026-12-02T10:00:00.000Z',
+      phaseSince: '2026-12-02T09:00:00.000Z',
+    });
+    expect(builderOf(codev, 'spir-101')).toMatchObject({ estimateAt: null, estimateChangedAt: null, phaseSince: null });
   });
 
   it("a builder's served state is the one the store holds (Spec 1595), what it asks included", async () => {
@@ -725,4 +750,111 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(forge.calls).toEqual([]);
   }, 30_000);
+});
+
+describe('Issue #2492 — each agent row names its live terminal and harness', () => {
+  beforeEach(() => {
+    sessions.clear();
+  });
+
+  /** Make the stand-in session of `terminalId` writable (or not). */
+  function writable(terminalId: string, value = true): void {
+    const session = sessions.get(terminalId)!;
+    sessions.set(terminalId, { ...session, writable: value } as PtySession);
+  }
+
+  /** A workspace with two architects and three builders: live, live, exited. */
+  function desk(): StandInWorkspace {
+    return standInWorkspace('desk', {
+      architects: ['main', 'review'],
+      builders: [
+        { dir: 'spir-401', statusYaml: status('401', IMPLEMENTING), owner: 'main', terminal: 'live' },
+        { dir: 'spir-402', statusYaml: status('402', IMPLEMENTING), owner: 'main', terminal: 'live' },
+        { dir: 'spir-403', statusYaml: status('403', IMPLEMENTING), owner: 'main', terminal: 'session-gone' },
+      ],
+    });
+  }
+
+  it('gives a live writable agent its terminal id and identified harness; an exited builder neither', async () => {
+    const ws = desk();
+    for (const id of ['term-desk-main', 'term-desk-review', 'term-desk-builder-spir-401', 'term-desk-builder-spir-402']) writable(id);
+    const asked: Array<[string, string, string]> = [];
+    const harnessOf: MachineAgentsSources['harnessOf'] = (_session, agent) => {
+      asked.push([agent.kind, agent.scope, agent.name]);
+      return agent.name === 'builder-spir-402' ? null : 'claude';
+    };
+
+    const [w] = (await readMachineAgents(sources([ws], undefined, harnessOf))).workspaces;
+
+    expect(w.architects.map((a) => [a.name, a.terminalId, a.harness])).toEqual([
+      ['main', 'term-desk-main', 'claude'],
+      ['review', 'term-desk-review', 'claude'],
+    ]);
+    // Equal to the terminals entry's id, as the Stuck items name it.
+    expect(builderOf(w, 'spir-401')).toMatchObject({ terminalId: ws.terminals.builders.get('builder-spir-401'), harness: 'claude' });
+    // A writable session whose harness is not identified: the id, no harness.
+    const unidentified = builderOf(w, 'spir-402');
+    expect(unidentified.terminalId).toBe('term-desk-builder-spir-402');
+    expect('harness' in unidentified).toBe(false);
+    // Exited: nothing to open.
+    const exited = builderOf(w, 'spir-403');
+    expect('terminalId' in exited).toBe(false);
+    expect('harness' in exited).toBe(false);
+    // The identity the Stuck items resolve the harness by: the workspace's scope, the registered names.
+    const scope = normalizeWorkspacePath(workspaceKey(ws.source.workspacePath));
+    expect(asked.sort()).toEqual([
+      ['architect', scope, 'main'],
+      ['architect', scope, 'review'],
+      ['builder', scope, 'builder-spir-401'],
+      ['builder', scope, 'builder-spir-402'],
+    ]);
+  });
+
+  it('gives a read-only session neither field, and asks for no harness', async () => {
+    const ws = desk();
+    writable('term-desk-main', false);
+    writable('term-desk-builder-spir-401', false);
+    const harnessOf = vi.fn(() => 'claude');
+
+    const [w] = (await readMachineAgents(sources([ws], undefined, harnessOf))).workspaces;
+
+    for (const row of [...w.architects, ...w.builders]) {
+      expect('terminalId' in row, JSON.stringify(row)).toBe(false);
+      expect('harness' in row, JSON.stringify(row)).toBe(false);
+    }
+    expect(harnessOf).not.toHaveBeenCalled();
+  });
+
+  it('withoutLiveTerminals: a copy without either field on any row, the shared build left whole', async () => {
+    const ws = desk();
+    for (const id of ['term-desk-main', 'term-desk-builder-spir-401']) writable(id);
+    const build = await readMachineAgents(sources([ws], undefined, () => 'codex'));
+    const before = structuredClone(build);
+
+    const stripped = withoutLiveTerminals(build);
+
+    expect(JSON.stringify(stripped)).not.toContain('terminalId');
+    expect(JSON.stringify(stripped)).not.toContain('codex');
+    // Everything else is the same report.
+    const { terminalId: _a, harness: _b, ...main } = build.workspaces[0].architects[0];
+    expect(stripped.workspaces[0].architects[0]).toEqual(main);
+    expect(stripped.generatedAt).toBe(build.generatedAt);
+    // A local reader after a stripped one still sees the fields.
+    expect(build).toEqual(before);
+    expect(build.workspaces[0].architects[0].terminalId).toBe('term-desk-main');
+  });
+
+  it('never carries them to another Tower: the peer agents read leaves both out', async () => {
+    const ws = desk();
+    for (const id of ['term-desk-main', 'term-desk-builder-spir-401']) writable(id);
+    const local = await readMachineAgents(sources([ws], undefined, () => 'claude'));
+    expect(local.workspaces[0].architects[0].terminalId).toBe('term-desk-main');
+
+    const read = projectAgents(local) as Extract<PeerReadResult, { read: 'agents' }>;
+
+    expect(read.agents.workspaces[0].builders.length).toBeGreaterThan(0);
+    expect(JSON.stringify(read)).not.toContain('terminalId');
+    expect(JSON.stringify(read)).not.toContain('harness');
+    expect(JSON.stringify(read)).not.toContain('term-desk');
+  });
 });

@@ -860,6 +860,42 @@ describe("Spec 2458: a builder's estimate crosses in steps of ten, or as null", 
   });
 });
 
+describe("Spec 2492: a builder's timing facts cross as instants or null", () => {
+  type AgentsRead = Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
+  const FIELDS = ['estimateAt', 'estimateChangedAt', 'phaseSince'] as const;
+  const sentWith = (...rows: ReturnType<typeof builderRow>[]) => {
+    const report = agentsReport();
+    report.workspaces[0].builders.push(...rows);
+    const read = projectAgents(report) as AgentsRead;
+    return { read, sent: JSON.parse(JSON.stringify(read.agents)) as { workspaces: Array<{ path: string; builders: Array<Record<string, unknown>> }> } };
+  };
+  const timed = { estimateAt: '2026-12-19T10:00:00.000Z', estimateChangedAt: '2026-12-19T09:00:00.000Z', phaseSince: '2026-12-19T08:00:00.000Z' };
+
+  it('the projection carries them from the local row, and null where the row has none', () => {
+    const { read, sent } = sentWith(builderRow('builder-timed', timed), builderRow('builder-untimed'));
+    const builders = read.agents.workspaces.find((w) => w.path === '/w/b')!.builders;
+    expect(builders.find((b) => b.id === 'builder-timed')).toMatchObject(timed);
+    expect(builders.find((b) => b.id === 'builder-untimed')).toMatchObject({ estimateAt: null, estimateChangedAt: null, phaseSince: null });
+    expect(validateReadPage('agents', sent)).toEqual({ ok: true, object: sent });
+  });
+
+  it.each(FIELDS)('the asking Tower takes %s absent, null or an instant, and refuses a number or a non-instant', (field) => {
+    const { sent } = sentWith(builderRow('builder-timed', timed));
+    const w = sent.workspaces.findIndex((ws) => ws.path === '/w/b');
+    const at = sent.workspaces[w].builders.findIndex((b) => b.id === 'builder-timed');
+    const withField = (value: unknown) => {
+      const object = structuredClone(sent);
+      if (value === undefined) delete object.workspaces[w].builders[at][field];
+      else object.workspaces[w].builders[at][field] = value;
+      return validateReadPage('agents', object);
+    };
+    for (const fits of [undefined, null, '2026-12-19T10:00:00.000Z']) expect(withField(fits).ok, String(fits)).toBe(true);
+    for (const misfit of [1766138400000, 'yesterday', '2026-12-19T11:00:00+01:00']) {
+      expect(withField(misfit), String(misfit)).toEqual({ ok: false, field: `agents.workspaces[${w}].builders[${at}].${field}` });
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Pages (section 6, "Pages")
 // ---------------------------------------------------------------------------

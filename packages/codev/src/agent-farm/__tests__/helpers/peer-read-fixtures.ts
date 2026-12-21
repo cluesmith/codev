@@ -137,6 +137,9 @@ export function builderRow(id: string, overrides: Partial<MachineAgentsReport['w
     pr: { number: 7, merged: false, draft: true },
     agentState: servedState(id),
     lastDataAt: s(`${id}-lastDataAt`),
+    // Issue #2492: a live terminal, which no peer read carries.
+    terminalId: s(`${id}-terminalId`),
+    harness: s(`${id}-harness`),
     ...overrides,
   };
 }
@@ -153,7 +156,10 @@ export function agentsReport(): MachineAgentsReport {
         lastUsed: s('lastUsed'),
         error: s('workspaceError'),
         architects: [
-          { name: 'zed', tabId: s('zed-tabId'), agentState: servedState('zed'), lastDataAt: s('zed-lastDataAt') },
+          {
+            name: 'zed', tabId: s('zed-tabId'), agentState: servedState('zed'), lastDataAt: s('zed-lastDataAt'),
+            terminalId: s('zed-terminalId'), harness: s('zed-harness'),
+          },
           { name: 'main', tabId: s('main-tabId'), agentState: null, lastDataAt: s('main-lastDataAt') },
         ],
         builders: [builderRow('builder-b'), builderRow('builder-a', { pr: null, agentState: null, blockedGate: null, blockedSince: null })],
@@ -420,6 +426,10 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
             progress: null,
             // Spec 2458: optional, absent from a Tower older than it.
             'estimate?': null,
+            // Spec 2492: optional, absent from a Tower older than it.
+            'estimateAt?': null,
+            'estimateChangedAt?': null,
+            'phaseSince?': null,
             blockedGate: null,
             blockedSince: null,
             spawnedByArchitect: null,

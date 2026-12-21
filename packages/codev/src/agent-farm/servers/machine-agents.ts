@@ -16,7 +16,8 @@
  * a builder's gate and its PR's `merged` are judged by the PR states held (`applyGatePrOverlay`),
  * and a PR whose state is not held is shown as its file says: nothing is hidden on missing evidence.
  * The build
- * spawns no process and makes no network call. The report's IDE field is read per request, outside
+ * spawns no process and makes no network call. Issue #2492: each live agent's harness is resolved from
+ * its session as the Stuck items resolve it (`resolveProfileForSession`), from what Tower already holds. The report's IDE field is read per request, outside
  * it: through Codev Cloud that is one loopback check of the IDE's port, its answer held for 10 s
  * (`machineIdeAvailability`).
  *
@@ -37,12 +38,16 @@ import type {
 } from '@cluesmith/codev-types';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { architectsNotStarted } from './architects-not-started.js';
-import { applyLiveAgentFacts, architectTabId, liveBuilderRoleIds, type SessionLookup } from './live-agents.js';
+import type { PtySession } from '../../terminal/pty-session.js';
+import { applyLiveAgentFacts, architectTabId, liveBuilderRoleIds, type LiveBuilderTerminal, type SessionLookup } from './live-agents.js';
+import { resolveProfileForSession } from './mailbox-wiring.js';
+import { sessionAgentOf, type JudgedAgent } from './stuck.js';
 import { listWorkspaceBuilders, type HeldForgeFacts, type OverviewCache } from './overview.js';
 import { SharedBuilds } from './shared-builds.js';
 import { getInstances } from './tower-instances.js';
 import { getRehydratedTerminalsEntry, getTerminalManager } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
+import { normalizeWorkspacePath } from './tower-utils.js';
 
 /** A workspace as Tower lists it (the fields of `InstanceStatus` the agents read uses). */
 export interface MachineAgentsWorkspaceSource {
@@ -65,6 +70,11 @@ export interface MachineAgentsSources {
   sessions(): SessionLookup;
   /** What the overview cache already holds of the workspace's forge; never fetches. */
   forgeFacts(workspaceRoot: string): HeldForgeFacts;
+  /**
+   * Issue #2492: the harness `session` runs, as Tower identifies it for `agent` (the identity the Stuck
+   * items use, `sessionAgentOf`); null when it is not identified.
+   */
+  harnessOf(session: PtySession, agent: JudgedAgent): string | null;
   now(): Date;
 }
 
@@ -110,11 +120,24 @@ async function readWorkspaceAgents(sources: MachineAgentsSources, source: Machin
       // the way into it, are still listed.
       workspace.error = message(err);
     }
-    const live = applyLiveAgentFacts(builders, entry, sources.sessions(), root);
-    workspace.architects = live.architects.map(architectRow);
+    const sessions = sources.sessions();
+    const live = applyLiveAgentFacts(builders, entry, sessions, root);
+    const scope = normalizeWorkspacePath(root);
+    workspace.architects = live.architects.map((architect, index) => ({
+      ...architectRow(architect, index),
+      ...liveTerminalFields(
+        architect.terminalId === undefined ? undefined : sessions.getSession(architect.terminalId),
+        architect.terminalId,
+        { kind: 'architect', scope, name: architect.name },
+        sources,
+      ),
+    }));
     const notStarted = architectsNotStarted(root, (name) => live.architects.some((a) => a.name === name));
     if (notStarted.length > 0) workspace.architectsNotStarted = notStarted;
-    workspace.builders = builders.map((builder) => builderRow(builder, live.builderTabIds, forge));
+    workspace.builders = builders.map((builder) => {
+      const terminal = builder.roleId === null ? undefined : live.builderTerminals.get(builder.roleId);
+      return { ...builderRow(builder, live.builderTabIds, forge), ...builderTerminalFields(terminal, scope, sources) };
+    });
   } catch (err) {
     workspace.error = message(err);
     workspace.architects = [];
@@ -133,6 +156,49 @@ function architectRow(architect: ArchitectState, index: number): MachineArchitec
   };
 }
 
+/** The live terminal fields of a row (Issue #2492). */
+type LiveTerminalFields = Pick<MachineArchitectRow, 'terminalId' | 'harness'>;
+
+/**
+ * Issue #2492: an agent's live terminal fields, by the Stuck items' rule (`stuckRecord`): `terminalId`
+ * only while its session is writable; `harness`, deliberately narrower than there, only beside it and
+ * only when identified. Absent, never null.
+ */
+function liveTerminalFields(
+  session: PtySession | null | undefined,
+  terminalId: string | undefined,
+  agent: JudgedAgent,
+  sources: Pick<MachineAgentsSources, 'harnessOf'>,
+): LiveTerminalFields {
+  if (!session?.writable || terminalId === undefined) return {};
+  const harness = sources.harnessOf(session, agent);
+  return harness === null ? { terminalId } : { terminalId, harness };
+}
+
+function builderTerminalFields(
+  terminal: LiveBuilderTerminal | undefined,
+  scope: string,
+  sources: Pick<MachineAgentsSources, 'harnessOf'>,
+): LiveTerminalFields {
+  if (terminal === undefined) return {};
+  return liveTerminalFields(terminal.session, terminal.terminalId, { kind: 'builder', scope, name: terminal.name }, sources);
+}
+
+/**
+ * Issue #2492: a copy of the report without any row's `terminalId` or `harness`, for a read path whose
+ * caller may not open those terminals. The input (the shared build) is left as it was.
+ */
+export function withoutLiveTerminals<T extends MachineAgentsBuild>(report: T): T {
+  return {
+    ...report,
+    workspaces: report.workspaces.map((workspace) => ({
+      ...workspace,
+      architects: workspace.architects.map(({ terminalId: _terminalId, harness: _harness, ...row }) => row),
+      builders: workspace.builders.map(({ terminalId: _terminalId, harness: _harness, ...row }) => row),
+    })),
+  };
+}
+
 function builderRow(builder: OverviewBuilder, tabIds: ReadonlyMap<string, string>, forge: HeldForgeFacts): MachineBuilderRow {
   const heldTitle = builder.issueId === null ? undefined : forge.issueTitles?.get(builder.issueId);
   return {
@@ -147,6 +213,9 @@ function builderRow(builder: OverviewBuilder, tabIds: ReadonlyMap<string, string
     planPhases: builder.planPhases,
     progress: builder.progress,
     estimate: builder.estimate ?? null,
+    estimateAt: builder.estimateAt ?? null,
+    estimateChangedAt: builder.estimateChangedAt ?? null,
+    phaseSince: builder.phaseSince ?? null,
     blockedGate: builder.blockedGate,
     blockedSince: builder.blockedSince,
     spawnedByArchitect: builder.spawnedByArchitect,
@@ -195,6 +264,7 @@ export function towerMachineAgentsSources(overviewCache: OverviewCache): Machine
     terminals: (workspaceRoot) => getRehydratedTerminalsEntry(workspaceRoot),
     sessions: () => getTerminalManager(),
     forgeFacts: (workspaceRoot) => overviewCache.peekForgeFacts(workspaceRoot),
+    harnessOf: (session, agent) => resolveProfileForSession(session, sessionAgentOf(agent))?.app ?? null,
     now: () => new Date(),
   };
 }

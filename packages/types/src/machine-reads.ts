@@ -78,6 +78,19 @@ export interface MachineArchitectRow {
   agentState: ServedAgentState | null;
   /** Its session's last PTY output (ISO 8601), for the `working` staleness rule; null when unknown. */
   lastDataAt: string | null;
+  /**
+   * Issue #2492: the id of its live terminal, to open its session; absent when it has none. Given only
+   * while its PTY session is live and writable (the Stuck items' rule), and only on a read path whose
+   * caller may already open that terminal on this Tower: the local read with the Tower key, and the
+   * read through Codev Cloud while the tunnel is connected to a registered server. Never on a peer
+   * Tower's read. An identifier only: never anything read from the terminal.
+   */
+  terminalId?: string;
+  /**
+   * Issue #2492: the harness its session runs (`claude`, `codex`, …), as Tower identifies it in that
+   * session; given only beside `terminalId`, and absent when Tower does not identify it.
+   */
+  harness?: string;
 }
 
 export interface MachineBuilderRow {
@@ -107,6 +120,21 @@ export interface MachineBuilderRow {
    */
   estimate?: number | null;
   /**
+   * Spec 2492: when the builder last set its estimate (ISO 8601 UTC); null when it has set none.
+   * Absent from a Tower older than Spec 2492. Given on every read path: it opens nothing.
+   */
+  estimateAt?: string | null;
+  /**
+   * Spec 2492: when the estimate's figure last changed (ISO 8601 UTC); setting the same figure again
+   * does not move it. Null when it has set none; absent from a Tower older than Spec 2492.
+   */
+  estimateChangedAt?: string | null;
+  /**
+   * Spec 2492: when its current `phase` began (ISO 8601 UTC), from porch's `phase_since`; null when
+   * porch has not recorded it (an older porch, soft mode, no porch state). Absent from an older Tower.
+   */
+  phaseSince?: string | null;
+  /**
    * The human gate it waits at (`pr`, `plan-approval`, …); null when none. Spec 1229: a gate whose
    * PR the forge says merged or closed (contract 2) is not waiting, as far as the PR states Tower
    * already holds tell.
@@ -123,6 +151,19 @@ export interface MachineBuilderRow {
   agentState: ServedAgentState | null;
   /** Its session's last PTY output (ISO 8601); null when unknown. */
   lastDataAt: string | null;
+  /**
+   * Issue #2492: the id of its live terminal, to open its session; absent when it has none. Given only
+   * while its PTY session is live and writable (the Stuck items' rule), and only on a read path whose
+   * caller may already open that terminal on this Tower: the local read with the Tower key, and the
+   * read through Codev Cloud while the tunnel is connected to a registered server. Never on a peer
+   * Tower's read. An identifier only: never anything read from the terminal.
+   */
+  terminalId?: string;
+  /**
+   * Issue #2492: the harness its session runs (`claude`, `codex`, …), as Tower identifies it in that
+   * session; given only beside `terminalId`, and absent when Tower does not identify it.
+   */
+  harness?: string;
 }
 
 export interface MachineBuilderPr {

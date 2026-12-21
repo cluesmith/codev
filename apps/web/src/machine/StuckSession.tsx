@@ -17,6 +17,10 @@
  *   on-screen keyboard comes and goes, and the terminal's grid keeps its size through that.
  * - The terminal's code loads at the first Open (`agentPaneLoader.ts`): a line stands in its place
  *   meanwhile, and says so if it cannot be loaded, with the one thing that helps then, Reload the page.
+ *
+ * Issue #2492: `LiveSession` renders that session from a live session's identity alone, for a host that
+ * opens an ordinary agent's session (under its row in the Workspaces tree); `StuckSession` is it, given
+ * the stuck item's session.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -111,9 +115,19 @@ function followSeenHeight(element: HTMLElement): () => void {
   };
 }
 
-export interface StuckSessionProps {
-  opened: OpenedSession;
-  /** Its element's id, which the card's Close names as what it controls. */
+/** Issue #2492: a live session, as `LiveSession` needs it. */
+export interface LiveSessionIdentity {
+  terminalId: string;
+  /** Its tab on the workspace's page (draft and typing history key); null: the terminal id is used. */
+  tabId: string | null;
+  harness: string | null;
+  /** The display name, the section's accessible name. */
+  name: string;
+}
+
+/** What `StuckSession` and `LiveSession` share. */
+interface SessionPlace {
+  /** Its element's id, which the control that opened it names as what it controls. */
   id: string;
   /** The workspace's address, relative to the page and ending in `/`. */
   base: string;
@@ -125,7 +139,27 @@ export interface StuckSessionProps {
   onGone: () => void;
 }
 
-export function StuckSession({ opened, id, base, settingStore, active, onGone }: StuckSessionProps) {
+export interface StuckSessionProps extends SessionPlace {
+  opened: OpenedSession;
+}
+
+export interface LiveSessionProps extends SessionPlace {
+  session: LiveSessionIdentity;
+}
+
+/** The stuck item's session: its tab, or the stuck item's id when it has none. */
+export function StuckSession({ opened, ...place }: StuckSessionProps) {
+  const session: LiveSessionIdentity = {
+    terminalId: opened.terminalId,
+    tabId: opened.terminal.tabId ?? opened.terminal.id,
+    harness: opened.terminal.harness,
+    name: opened.name,
+  };
+  return <LiveSession session={session} {...place} />;
+}
+
+/** Issue #2492: a live session, from its identity alone, as the Attention tab shows a stuck one. */
+export function LiveSession({ session, id, base, settingStore, active, onGone }: LiveSessionProps) {
   const setting = useConversationSettingFrom(settingStore);
   const element = useRef<HTMLElement>(null);
   // The terminal takes the cursor, ready to be answered. Without a fine pointer it does not, as that
@@ -147,7 +181,7 @@ export function StuckSession({ opened, id, base, settingStore, active, onGone }:
   useLayoutEffect(() => followSeenHeight(element.current!), []);
 
   return (
-    <section ref={element} id={id} className="codev-machine-session" aria-label={opened.name}>
+    <section ref={element} id={id} className="codev-machine-session" aria-label={session.name}>
       {pane === 'loading' && <p className="codev-machine-session__line" role="status">Loading the terminal…</p>}
       {pane === 'failed' && (
         <div className="codev-machine-session__line" role="alert">
@@ -158,15 +192,15 @@ export function StuckSession({ opened, id, base, settingStore, active, onGone }:
       {typeof pane === 'object' && (
         <pane.AgentPane
           // Its tab on the workspace's page, whose draft and typing history on this device it shares.
-          tabId={opened.terminal.tabId ?? opened.terminal.id}
-          terminalId={opened.terminalId}
-          harness={opened.terminal.harness}
+          tabId={session.tabId ?? session.terminalId}
+          terminalId={session.terminalId}
+          harness={session.harness}
           // With ?pane=both the Machine Manager's pane holds the page's other conversation stream, as `left`.
           pane="right"
           active={active}
           setting={setting}
           workspaceBase={base}
-          wsPath={paneSocketPath(new URL(base, window.location.href).pathname, opened.terminalId)}
+          wsPath={paneSocketPath(new URL(base, window.location.href).pathname, session.terminalId)}
           autoFocus={autoFocus}
           onPermanentClose={onGone}
         />

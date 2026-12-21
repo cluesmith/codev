@@ -32,6 +32,12 @@ export interface EstimateRecord {
   estimate: number;
   /** When it was set: an ISO 8601 UTC instant. */
   setAt: string;
+  /**
+   * When the figure last changed (Spec 2492): an ISO 8601 UTC instant, at or before {@link setAt}.
+   * Setting the same figure again moves `setAt` and keeps this. A record written before Spec 2492
+   * carries none and reads with this equal to its `setAt`.
+   */
+  estimateChangedAt: string;
 }
 
 /** Is `value` one of the eleven figures a builder may say? */
@@ -57,7 +63,8 @@ export function estimatePath(projectDir: string): string {
  * The project's recorded estimate, or `null` when there is none to show. The record counts only
  * whole: a regular file of at most {@link MAX_ESTIMATE_FILE_BYTES} bytes holding a JSON object whose
  * `estimate` is one of {@link ESTIMATE_VALUES} and whose `setAt` is a UTC instant naming a real time.
- * Anything else (no file, a directory, an oversized or unparseable file, a figure outside the
+ * Its `estimateChangedAt`, when present, must be such an instant too; when absent (a record written
+ * before Spec 2492) it reads as `setAt`. Anything else (no file, a directory, an oversized or unparseable file, a figure outside the
  * eleven, a zoned or impossible time) is `null`. It never throws.
  */
 export function readEstimate(projectDir: string): EstimateRecord | null {
@@ -67,10 +74,12 @@ export function readEstimate(projectDir: string): EstimateRecord | null {
     if (!stat || !stat.isFile() || stat.size > MAX_ESTIMATE_FILE_BYTES) return null;
     const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf-8'));
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-    const { estimate, setAt } = parsed as Record<string, unknown>;
+    const { estimate, setAt, estimateChangedAt } = parsed as Record<string, unknown>;
     if (!isEstimateValue(estimate)) return null;
     if (typeof setAt !== 'string' || !isUtcInstant(setAt)) return null;
-    return { estimate, setAt };
+    if (estimateChangedAt === undefined) return { estimate, setAt, estimateChangedAt: setAt };
+    if (typeof estimateChangedAt !== 'string' || !isUtcInstant(estimateChangedAt)) return null;
+    return { estimate, setAt, estimateChangedAt };
   } catch {
     return null;
   }
@@ -80,6 +89,8 @@ export function readEstimate(projectDir: string): EstimateRecord | null {
  * Record `value` as the project's estimate, set at `now`. Creates `local/` and its `.gitignore`
  * (`*`, written only when absent) and replaces the record atomically: a temporary file in `local/`,
  * renamed over the old one, so a reader sees the old record or the new one, never part of one.
+ * The previous record decides `estimateChangedAt`: the same figure keeps its time, a different
+ * figure (or no readable previous record) moves it to `now`.
  * Throws when `value` is not one of {@link ESTIMATE_VALUES}.
  */
 export function writeEstimate(projectDir: string, value: number, now: Date = new Date()): EstimateRecord {
@@ -92,7 +103,10 @@ export function writeEstimate(projectDir: string, value: number, now: Date = new
   const gitignore = path.join(localDir, '.gitignore');
   if (!fs.existsSync(gitignore)) fs.writeFileSync(gitignore, '*\n');
 
-  const record: EstimateRecord = { estimate: value, setAt: now.toISOString() };
+  const setAt = now.toISOString();
+  const previous = readEstimate(projectDir);
+  const estimateChangedAt = previous && previous.estimate === value ? previous.estimateChangedAt : setAt;
+  const record: EstimateRecord = { estimate: value, setAt, estimateChangedAt };
   const file = estimatePath(projectDir);
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(record)}\n`, 'utf-8');

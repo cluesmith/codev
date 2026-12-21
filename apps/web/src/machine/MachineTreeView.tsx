@@ -25,14 +25,20 @@
  * alone, its act absent with it), may sit at another address than the Tower's own page and show
  * workspaces whose routes do not share one base (`workspaceBase`), and may know the IDE per workspace
  * (`ideFor`). Absent, each is as on Codev's own page, which gives all three acts.
+ *
+ * Issue #2492: a host may put a button of its own on each architect and builder row (`agentAction`) and
+ * render content under the row, inside its cell (`agentContent`), for example the agent's live session.
+ * The section holds no open state for them: what is open is what the host returns. Keys, presses and
+ * focus inside the content stay there and never reach the tree. Absent, or returning null, the row
+ * renders as it did before.
  */
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, SyntheticEvent } from 'react';
 import { Button, Link, Tree, TreeItem, TreeItemContent } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import ChevronRight from 'lucide-react/icons/chevron-right';
-import type { MachineIdeAvailability } from '@cluesmith/codev-types';
+import type { MachineArchitectRow, MachineBuilderRow, MachineIdeAvailability } from '@cluesmith/codev-types';
 import { machineManagerStateWord } from '../pane/machineManagerWord.js';
 import { ADOPTED_TEXT, stopQuestion } from './machineActions.js';
 import { filterMachineTree, machineManagerMatches, normalizeMachineFilter } from './machineFilter.js';
@@ -62,6 +68,33 @@ import {
 } from './targets.js';
 import { ideAvailability, MachineManagerIcon, MachineManagerMention, NEW_TAB, OpenIcons, StateGlyph } from './MachineParts.js';
 
+/** Issue #2492: the workspace an agent row belongs to. */
+export interface MachineAgentWorkspaceRef {
+  path: string;
+  name: string;
+}
+
+/**
+ * Issue #2492: an agent row, as both of a host's agent hooks receive it: its kind, its stable key (the
+ * tree's row key, `machineRowKey`), its workspace, its node and the agents read's row it was built from
+ * (an architect's is null when it is not running).
+ */
+export type MachineAgentRowRef =
+  | { kind: 'architect'; key: string; workspace: MachineAgentWorkspaceRef; node: MachineArchitectNode; row: MachineArchitectRow | null }
+  | { kind: 'builder'; key: string; workspace: MachineAgentWorkspaceRef; node: MachineBuilderNode; row: MachineBuilderRow };
+
+/** Issue #2492: the button a host puts on an agent row. */
+export interface MachineAgentAction {
+  /** Its accessible name ("Open the session of builder-aspir-42"). Required and non-empty. */
+  label: string;
+  /** What it shows; the label when absent. */
+  content?: ReactNode;
+  onPress: () => void;
+  /** Given: it reports whether the row's content is open (`aria-expanded`), and names it (`aria-controls`) while open. */
+  expanded?: boolean;
+  isDisabled?: boolean;
+}
+
 interface RowContext {
   /** The IDE's availability for the workspace at `path`. */
   ideFor: (path: string) => MachineIdeAvailability;
@@ -80,6 +113,10 @@ interface RowContext {
   /** Put the row back; `refocus` returns the focus to its Stop (Cancel, Escape), not when the focus moved away. */
   onCancelStop: (ws: MachineWorkspaceNode, refocus: boolean) => void;
   onConfirmStop: (ws: MachineWorkspaceNode) => void;
+  /** Issue #2492: the host's button for an agent row; null when it gives none. */
+  agentAction: ((agent: MachineAgentRowRef) => MachineAgentAction | null) | null;
+  /** Issue #2492: the host's content under an agent row; null when it gives none. */
+  agentContent: ((agent: MachineAgentRowRef) => ReactNode | null) | null;
 }
 
 interface StartState {
@@ -128,43 +165,131 @@ function StateText({ status }: { status: MachineAgentStatus }) {
   );
 }
 
+/** Issue #2492: an event from inside a row's content goes no further, so the tree never acts on it. */
+function stopAtSlot(event: SyntheticEvent) {
+  event.stopPropagation();
+}
+
+/**
+ * Issue #2492: a key from inside a row's content goes no further, save Tab: the row hands Tab on as it
+ * does from its own controls, so Tab from the content's last stop leaves the tree, as it does from a
+ * closed row's last icon, rather than landing on the next row's links (the tree is one tab stop).
+ */
+function stopKeyAtSlot(event: ReactKeyboardEvent) {
+  if (event.key !== 'Tab') event.stopPropagation();
+}
+
+/**
+ * Issue #2492: an architect's or builder's row with what its host gives for it: the action before the
+ * row's open icons, and the content under the row's line, in the same cell, at full width. Rendered from
+ * the row's `TreeItemContent`, so the hooks are asked only for a row that is drawn. With neither, the
+ * row's markup is what it was before the hooks.
+ */
+function AgentRow({ agent, ctx, openIcons, children }: {
+  agent: MachineAgentRowRef;
+  ctx: RowContext;
+  openIcons: ReactNode;
+  /** The row's line, given its icons. */
+  children: (icons: ReactNode) => ReactNode;
+}) {
+  const slotId = useId();
+  const action = ctx.agentAction?.(agent) ?? null;
+  const content = ctx.agentContent?.(agent) ?? null;
+  const unnamed = action !== null && action.label.trim() === '';
+  useEffect(() => {
+    if (unnamed) console.error(`MachineTreeSection: the agent action for row ${agent.key} has an empty label, so it is not rendered.`);
+  }, [unnamed, agent.key]);
+  const shown = unnamed ? null : action;
+  const icons = shown === null ? openIcons : (
+    <span className="codev-machine-row__actions">
+      <Button
+        className="codev-machine-button codev-machine-agent-action"
+        aria-label={shown.label}
+        aria-expanded={shown.expanded}
+        aria-controls={shown.expanded === true && content !== null ? slotId : undefined}
+        isDisabled={shown.isDisabled}
+        onPress={shown.onPress}
+      >
+        {shown.content ?? shown.label}
+      </Button>
+      {openIcons}
+    </span>
+  );
+  return (
+    <>
+      {children(icons)}
+      {content !== null && (
+        <div
+          id={slotId}
+          className="codev-machine-agent-slot"
+          // A press on the content's own area focuses the content, not the row around it (the nearest
+          // focusable element the browser would otherwise give it to). Not a tab stop.
+          tabIndex={-1}
+          onKeyDown={stopKeyAtSlot}
+          onKeyUp={stopKeyAtSlot}
+          onPointerDown={stopAtSlot}
+          onPointerUp={stopAtSlot}
+          onMouseDown={stopAtSlot}
+          onMouseUp={stopAtSlot}
+          onClick={stopAtSlot}
+          onFocus={stopAtSlot}
+        >
+          {content}
+        </div>
+      )}
+    </>
+  );
+}
+
+function workspaceRef(ws: MachineWorkspaceNode): MachineAgentWorkspaceRef {
+  return { path: ws.path, name: ws.name };
+}
+
 function BuilderItem({ ws, builder, ctx }: { ws: MachineWorkspaceNode; builder: MachineBuilderNode; ctx: RowContext }) {
   const dashboard = builderDashboardTarget(ws, ctx.baseFor(ws.path), builder);
   return (
     <TreeItem id={builder.key} textValue={builder.id} className="codev-machine-tree__item">
       <TreeItemContent>
         {({ level }) => (
-          <Row
-            rowKey={builder.key}
-            kind="builder"
-            level={level}
-            icons={<OpenIcons dashboard={dashboard} ide={builderIdeTarget(builder, ctx.ideFor(ws.path))} onOpenIde={ctx.onOpenIde} />}
+          <AgentRow
+            agent={{ kind: 'builder', key: builder.key, workspace: workspaceRef(ws), node: builder, row: builder.row }}
+            ctx={ctx}
+            openIcons={<OpenIcons dashboard={dashboard} ide={builderIdeTarget(builder, ctx.ideFor(ws.path))} onOpenIde={ctx.onOpenIde} />}
           >
-            <span className="codev-machine-chevron-space" aria-hidden="true" />
-            {/* The builder's state word is its glyph's name and tooltip, not printed (R7). */}
-            <StateGlyph glyph={builder.status.glyph} label={builder.status.text} />
-            <div className="codev-machine-row__main">
-              <Link className="codev-machine-row__name codev-machine-mono" href={dashboard.href} {...NEW_TAB}>{builder.id}</Link>
-              {builder.issueTitle && <span className="codev-machine-row__title">{builder.issueTitle}</span>}
-              {builder.status.ask && <span className="codev-machine-asking">{builder.status.ask}</span>}
-              {builder.status.background && <span className="codev-machine-muted codev-machine-nowrap">{builder.status.background}</span>}
-              <span className="codev-machine-row__facts">
-                {/* Spec 2458: the builder's estimate inside the phase's own span, so the two never part. */}
-                <span className="codev-machine-muted codev-machine-nowrap">
-                  {builder.phase}
-                  {builder.estimate !== null && (
-                    <>
-                      {' · '}
-                      <span className="codev-machine-visually-hidden">builder's estimate </span>
-                      {`${builder.estimate}%`}
-                    </>
-                  )}
-                </span>
-                {builder.gate && <span className="codev-machine-chip">{builder.gate.text}</span>}
-                {builder.pr && <span className="codev-machine-chip">{builder.pr.text}</span>}
-              </span>
-            </div>
-          </Row>
+            {(icons) => (
+              <Row
+                rowKey={builder.key}
+                kind="builder"
+                level={level}
+                icons={icons}
+              >
+                <span className="codev-machine-chevron-space" aria-hidden="true" />
+                {/* The builder's state word is its glyph's name and tooltip, not printed (R7). */}
+                <StateGlyph glyph={builder.status.glyph} label={builder.status.text} />
+                <div className="codev-machine-row__main">
+                  <Link className="codev-machine-row__name codev-machine-mono" href={dashboard.href} {...NEW_TAB}>{builder.id}</Link>
+                  {builder.issueTitle && <span className="codev-machine-row__title">{builder.issueTitle}</span>}
+                  {builder.status.ask && <span className="codev-machine-asking">{builder.status.ask}</span>}
+                  {builder.status.background && <span className="codev-machine-muted codev-machine-nowrap">{builder.status.background}</span>}
+                  <span className="codev-machine-row__facts">
+                    {/* Spec 2458: the builder's estimate inside the phase's own span, so the two never part. */}
+                    <span className="codev-machine-muted codev-machine-nowrap">
+                      {builder.phase}
+                      {builder.estimate !== null && (
+                        <>
+                          {' · '}
+                          <span className="codev-machine-visually-hidden">builder's estimate </span>
+                          {`${builder.estimate}%`}
+                        </>
+                      )}
+                    </span>
+                    {builder.gate && <span className="codev-machine-chip">{builder.gate.text}</span>}
+                    {builder.pr && <span className="codev-machine-chip">{builder.pr.text}</span>}
+                  </span>
+                </div>
+              </Row>
+            )}
+          </AgentRow>
         )}
       </TreeItemContent>
     </TreeItem>
@@ -194,26 +319,34 @@ function ArchitectItem({ ws, architect, ctx }: { ws: MachineWorkspaceNode; archi
     <TreeItem id={architect.key} textValue={label} className="codev-machine-tree__item">
       <TreeItemContent>
         {({ level, hasChildItems }) => (
-          <Row
-            rowKey={architect.key}
-            kind="architect"
-            level={level}
-            icons={<OpenIcons dashboard={dashboard} ide={architectIdeTarget(ws, ctx.ideFor(ws.path))} onOpenIde={ctx.onOpenIde} />}
+          <AgentRow
+            agent={{ kind: 'architect', key: architect.key, workspace: workspaceRef(ws), node: architect, row: architect.row }}
+            ctx={ctx}
+            openIcons={<OpenIcons dashboard={dashboard} ide={architectIdeTarget(ws, ctx.ideFor(ws.path))} onOpenIde={ctx.onOpenIde} />}
           >
-            <Chevron hasChildItems={hasChildItems} />
-            {/* Its state is printed beside it, so the glyph is not read out as well. */}
-            {architect.status
-              ? <StateGlyph glyph={architect.status.glyph} label={null} />
-              : <span className="codev-machine-glyph-space" aria-hidden="true" />}
-            <div className="codev-machine-row__main">
-              {architect.name !== null
-                ? <Link className="codev-machine-row__name" href={dashboard.href} {...NEW_TAB}>{architect.name}</Link>
-                : <span className="codev-machine-row__name codev-machine-muted">no architect</span>}
-              {architect.name !== null && <span className="codev-machine-role">architect</span>}
-              {architect.status && <StateText status={architect.status} />}
-              {architect.notStarted !== null && <span className="codev-machine-state codev-machine-muted">{architect.notStarted}</span>}
-            </div>
-          </Row>
+            {(icons) => (
+              <Row
+                rowKey={architect.key}
+                kind="architect"
+                level={level}
+                icons={icons}
+              >
+                <Chevron hasChildItems={hasChildItems} />
+                {/* Its state is printed beside it, so the glyph is not read out as well. */}
+                {architect.status
+                  ? <StateGlyph glyph={architect.status.glyph} label={null} />
+                  : <span className="codev-machine-glyph-space" aria-hidden="true" />}
+                <div className="codev-machine-row__main">
+                  {architect.name !== null
+                    ? <Link className="codev-machine-row__name" href={dashboard.href} {...NEW_TAB}>{architect.name}</Link>
+                    : <span className="codev-machine-row__name codev-machine-muted">no architect</span>}
+                  {architect.name !== null && <span className="codev-machine-role">architect</span>}
+                  {architect.status && <StateText status={architect.status} />}
+                  {architect.notStarted !== null && <span className="codev-machine-state codev-machine-muted">{architect.notStarted}</span>}
+                </div>
+              </Row>
+            )}
+          </AgentRow>
         )}
       </TreeItemContent>
       {architect.builders.map((builder) => <BuilderItem key={builder.key} ws={ws} builder={builder} ctx={ctx} />)}
@@ -500,6 +633,22 @@ export interface MachineTreeSectionProps {
    * texts name the Machine Manager without a link.
    */
   machineManager?: MachineManagerRow | null;
+  /**
+   * Issue #2492: a button of the host's on an architect's or builder's row, before its open icons; null
+   * for none on that row. Asked for every agent row drawn (its parents open, the filter not hiding it),
+   * finished builders included, on every render: keep it cheap and pure. A label empty after trimming is
+   * a host's bug: no button, and one `console.error` naming the row. Absent: no button on any row.
+   */
+  agentAction?: (agent: MachineAgentRowRef) => MachineAgentAction | null;
+  /**
+   * Issue #2492: content of the host's under an architect's or builder's row, in its cell at full width,
+   * while the host says it is open; null for none. Asked as `agentAction` is. Keys, presses and focus
+   * inside it do not reach the tree, save Tab, which moves on as from the row's own controls and leaves
+   * the tree after the content's last stop; a press on the content's own area focuses the content, not
+   * the row. Content that takes Tab itself gives its own way out. A row the
+   * filter hides or whose parent closes takes its content down with it. Absent: nothing under any row.
+   */
+  agentContent?: (agent: MachineAgentRowRef) => ReactNode | null;
 }
 
 /** A visit from the Overview: the rows it opens on top of the rest, until the person leaves the tab. */
@@ -513,12 +662,14 @@ interface Landing {
 /**
  * Whether a landing that follows a later answer may take the focus: only when the focus is nowhere,
  * or on this section's own buttons and rows, where the act left it. Not from a text field (the
- * filter, the Add form) or from elsewhere on the page (the Machine Manager's terminal).
+ * filter, the Add form), from a host's content under an agent row (Issue #2492: its own buttons
+ * included), or from elsewhere on the page (the Machine Manager's terminal).
  */
 function focusIsFree(section: HTMLElement): boolean {
   const active = section.ownerDocument.activeElement;
   if (active === null || active === section.ownerDocument.body) return true;
   if (!section.contains(active)) return false;
+  if (active.closest('.codev-machine-agent-slot') !== null) return false;
   return !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active instanceof HTMLElement && active.isContentEditable));
 }
 
@@ -542,7 +693,7 @@ function errorMessage(err: unknown): string {
 
 export function MachineTreeSection({
   tree, problemText, firstReadFailed, showReading, ide, memory, onOpenIde, onStartWorkspace, onAddWorkspace, onStopWorkspace,
-  adoptedKey = null, reveal = null, machineManager = null, workspaceBase, ideFor,
+  adoptedKey = null, reveal = null, machineManager = null, workspaceBase, ideFor, agentAction, agentContent,
 }: MachineTreeSectionProps) {
   const headingId = useId();
   const filterId = useId();
@@ -730,6 +881,8 @@ export function MachineTreeSection({
         (err: unknown) => setStop(ws.path, () => ({ phase: 'failed', error: errorMessage(err) })),
       );
     },
+    agentAction: agentAction ?? null,
+    agentContent: agentContent ?? null,
   };
 
   // Issue #2061: the header's Add, and its form in place while open.

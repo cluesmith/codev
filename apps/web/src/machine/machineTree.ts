@@ -156,6 +156,8 @@ export interface MachineBuilderNode {
   finished: boolean;
   /** It has a terminal to open: a tab, and an agent that has not exited. */
   hasTerminal: boolean;
+  /** Issue #2492: the agents read's row it was built from, for a host's agent hooks. */
+  row: MachineBuilderRow;
 }
 
 export interface MachineFinishedFold {
@@ -181,6 +183,11 @@ export interface MachineArchitectNode {
   notStarted: string | null;
   /** It has a terminal to open: running, and its agent has not exited. */
   hasTerminal: boolean;
+  /**
+   * Issue #2492: the agents read's row of the live architect, for a host's agent hooks; null for the "no
+   * architect" row, a recorded owner that is not running, and one that has yet to start.
+   */
+  row: MachineArchitectRow | null;
   /** Its builders that are not finished, in R8a's order (`compareBuilders`). */
   builders: MachineBuilderNode[];
   /** Its finished builders, folded; null when it has none. */
@@ -319,6 +326,7 @@ function builderNode(path: string, b: MachineBuilderRow, reading: MachineActivit
       merged: b.pr?.merged ?? false,
     }),
     hasTerminal: b.tabId !== null && reading.state !== 'exited',
+    row: b,
   };
 }
 
@@ -351,6 +359,7 @@ function architectNode(
     status,
     notStarted,
     hasTerminal: live !== null && status?.activity !== 'exited',
+    row: live?.row ?? null,
     builders: active,
     finished: finished.length === 0 ? null : {
       key: machineRowKey.finished(path, name),

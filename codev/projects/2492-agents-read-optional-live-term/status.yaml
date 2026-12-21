@@ -1,0 +1,54 @@
+id: '2492'
+title: agents-read-optional-live-term
+protocol: aspir
+phase: review
+plan_phases:
+  - id: read_live_terminal
+    title: 'Agents read: terminalId and harness, per path'
+    status: complete
+  - id: builder_timing
+    title: 'Builder timing facts: estimateAt, estimateChangedAt, phaseSince'
+    status: complete
+  - id: tree_slot
+    title: MachineTreeSection action and content slot; LiveSession
+    status: complete
+  - id: browser_and_docs
+    title: Browser test at phone and wide widths; docs
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+    requested_at: '2026-12-20T00:36:16.335Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2509
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-19T21:52:14.339Z'
+updated_at: '2026-12-20T00:36:16.371Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-19T22:09:36.172Z'
+    acknowledged_at: '2026-12-19T22:10:18.478Z'
+  - boundary: plan-phase:builder_timing
+    offered_at: '2026-12-19T22:55:24.563Z'
+    acknowledged_at: '2026-12-19T22:56:15.953Z'
+  - boundary: plan-phase:tree_slot
+    offered_at: '2026-12-19T23:45:55.643Z'
+    acknowledged_at: '2026-12-19T23:46:54.586Z'
+  - boundary: plan-phase:browser_and_docs
+    offered_at: '2026-12-20T00:05:11.063Z'
+    acknowledged_at: '2026-12-20T00:05:56.095Z'
+  - boundary: enter:review
+    offered_at: '2026-12-20T00:29:11.924Z'
+    acknowledged_at: '2026-12-20T00:29:57.064Z'
+pr_history:
+  - phase: review
+    pr_number: 2509
+    branch: builder/aspir-2492
+    created_at: '2026-12-20T00:31:23.731Z'
+pr_ready_for_human: true

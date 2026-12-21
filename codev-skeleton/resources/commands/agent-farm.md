@@ -1112,7 +1112,8 @@ points, an Impact line to 500), and a workspace whose path is longer is counted 
 The landing page's Machine view reads the same report for the Overview's machine line, and three
 machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`
 (every workspace with its architects and builders, as the workspace overview knows them, for the
-Workspaces tab's tree), `GET /api/machine/decisions` (each running workspace's decisions file, with
+Workspaces tab's tree; a live agent's row names its terminal and harness only where the caller may
+already open that terminal, never on a peer Tower's read, Issue #2492), `GET /api/machine/decisions` (each running workspace's decisions file, with
 the questions and answers Tower keeps, for the Attention tab's list), and `GET /api/machine/usage` (the machine's load and memory in use over the last
 24 hours, for the Overview's Machine charts: Tower samples them every minute from its start and keeps
 them in memory only, so a restart starts them again; each harness's quota, for the Overview's

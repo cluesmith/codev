@@ -84,7 +84,7 @@ import {
   MIME_TYPES,
 } from './tower-utils.js';
 import { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } from './pane-assets.js';
-import { handleTunnelEndpoint } from './tower-tunnel.js';
+import { connectedCloudServerUrl, handleTunnelEndpoint } from './tower-tunnel.js';
 import { TUNNEL_PROXY_HEADER, isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
 import { logSafe } from '../utils/log-safe.js';
 import { handleIdeApi, ensureIdeServerLive, ideAvailability, machineIdeAvailability } from './ide-server.js';
@@ -274,7 +274,7 @@ import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSour
 import { handleAttentionHistory } from './attention-history.js';
 import { readMachineDecisions, towerMachineDecisionsSources, towerPeerAttention, towerThreadReader, towerWorkspaceAttention, withMachineStuck, withMachineThreads, withTerminalOverTunnel } from './machine-decisions.js';
 import { stuckInWorkspace, stuckInWorkspaces, towerStuckSources } from './stuck-terminals.js';
-import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
+import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources, withoutLiveTerminals } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
 import { askTowerQuota, type QuotaDeps } from './quota/index.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
@@ -2192,7 +2192,18 @@ async function handleMachineAgents(req: http.IncomingMessage, res: http.ServerRe
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
   const report = await machineAgentsReport(machineAgentsRead, () => machineIdeAvailability(viaTunnel));
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify(report));
+  res.end(JSON.stringify(liveTerminalsAllowed(req) ? report : withoutLiveTerminals(report)));
+}
+
+/**
+ * Issue #2492: whether this request's agents read may name live terminals. Through Codev Cloud only
+ * while the tunnel is connected to a registered server: the precondition this Tower's upgrade handler
+ * checks before it admits a keyless terminal socket from the tunnel (#2403), so the read never names a
+ * terminal its caller could not open. It tests the marker by `isOverTunnel` (any value), not the IDE
+ * check's `=== '1'` above: for withholding, the wider test is the safe one.
+ */
+function liveTerminalsAllowed(req: http.IncomingMessage): boolean {
+  return !isOverTunnel(req) || connectedCloudServerUrl() !== null;
 }
 
 /**

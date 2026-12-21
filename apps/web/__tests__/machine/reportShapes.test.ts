@@ -120,6 +120,38 @@ describe('the agents read', () => {
     expect('estimate' in report.workspaces[0].builders[0]).toBe(value !== undefined);
     expect(isMachineAgentsReport(report)).toBe(true);
   });
+
+  // Issue #2492: each row's live terminal and harness, a string or absent (an older Tower, or none).
+  const ROWS = [['architect', 'architects'], ['builder', 'builders']] as const;
+  const FIELDS = ['terminalId', 'harness'] as const;
+  describe.each(ROWS)('an %s row', (_kind, list) => {
+    it.each(FIELDS)('accepts %s absent (an older Tower) and as a string', (field) => {
+      const row = () => fullAgents().workspaces[0][list][0] as unknown as Record<string, unknown>;
+      expect(field in row()).toBe(false);
+      expect(isMachineAgentsReport(fullAgents())).toBe(true);
+      expect(isMachineAgentsReport(withValue(fullAgents(), ['workspaces', 0, list, 0, field], 'term-1'))).toBe(true);
+    });
+
+    it.each(FIELDS.flatMap((field) => [[field, null], [field, 7], [field, { id: 'term-1' }]] as const))(
+      'refuses %s that is %j', (field, value) => {
+        expect(isMachineAgentsReport(withValue(fullAgents(), ['workspaces', 0, list, 0, field], value))).toBe(false);
+      });
+  });
+
+  // Spec 2492: a builder's timing facts, each absent (an older Tower), null, or a time.
+  describe.each(['estimateAt', 'estimateChangedAt', 'phaseSince'] as const)("a builder's %s", (field) => {
+    it('is accepted absent, null, or as a time', () => {
+      const report = fullAgents();
+      delete (report.workspaces[0].builders[0] as unknown as Record<string, unknown>)[field];
+      expect(isMachineAgentsReport(report)).toBe(true);
+      expect(isMachineAgentsReport(withValue(fullAgents(), ['workspaces', 0, 'builders', 0, field], null))).toBe(true);
+      expect(isMachineAgentsReport(withValue(fullAgents(), ['workspaces', 0, 'builders', 0, field], '2026-12-19T10:00:00.000Z'))).toBe(true);
+    });
+
+    it.each([['a number', 1766138400000], ['text that is no time', 'yesterday'], ['an object', {}]])('is refused as %s', (_name, value) => {
+      expect(isMachineAgentsReport(withValue(fullAgents(), ['workspaces', 0, 'builders', 0, field], value))).toBe(false);
+    });
+  });
 });
 
 describe('the decisions read', () => {

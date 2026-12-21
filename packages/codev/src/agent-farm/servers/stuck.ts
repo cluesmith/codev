@@ -80,8 +80,11 @@ interface SeenScreen {
  */
 const seenScreens = new WeakMap<PtySession, SeenScreen>();
 
-/** What the judgment calls the agent when it asks which app its terminal runs. */
-function sessionAgentOf(agent: JudgedAgent): SessionAgent {
+/**
+ * What the judgment calls the agent when it asks which app its terminal runs. Also the identity the
+ * machine's agents read resolves a row's harness by (Issue #2492), so the two reads agree.
+ */
+export function sessionAgentOf(agent: JudgedAgent): SessionAgent {
   return { kind: agent.kind === 'shell' ? null : agent.kind, scope: agent.scope, name: agent.name };
 }
 

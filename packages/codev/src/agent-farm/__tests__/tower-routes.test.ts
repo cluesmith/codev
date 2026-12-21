@@ -184,7 +184,11 @@ vi.mock('../servers/tower-terminals.js', () => ({
   whenStartupReconcileSettled: mockWhenStartupReconcileSettled,
 }));
 
+// Issue #2492: the registered server the tunnel is connected to, or null; the agents read names live
+// terminals through the tunnel only while there is one.
+const mockConnectedCloudServerUrl = vi.hoisted(() => vi.fn((): string | null => null));
 vi.mock('../servers/tower-tunnel.js', () => ({
+  connectedCloudServerUrl: mockConnectedCloudServerUrl,
   handleTunnelEndpoint: vi.fn(async (_req: unknown, res: any, _sub: string) => {
     res.writeHead(200);
     res.end('tunnel');
@@ -1130,6 +1134,50 @@ describe('tower-routes', () => {
       await handleRequest(req, res, makeCtx());
       expect(statusCode()).toBe(200);
       expect(mockMachineIdeAvailability).toHaveBeenCalledWith(true);
+    });
+
+    describe('Issue #2492: live terminal ids, per read path', () => {
+      beforeEach(() => {
+        mockGetSession.mockImplementation((id: string) => (id === 'term-main' || id === 'term-b7'
+          ? { lastDataAt: Date.parse('2026-12-02T11:00:00.000Z'), pid: 1, shellperBacked: true, writable: true, command: 'claude', launchArgs: [], cwd: '/ws/a' }
+          : undefined));
+        mockConnectedCloudServerUrl.mockReset();
+        mockConnectedCloudServerUrl.mockReturnValue(null);
+      });
+
+      async function readAgents(headers: Record<string, string> = {}): Promise<MachineAgentsReport> {
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('GET', '/api/machine/agents', headers), res, makeCtx());
+        expect(statusCode()).toBe(200);
+        return JSON.parse(body()) as MachineAgentsReport;
+      }
+
+      const terminalIds = (report: MachineAgentsReport) => report.workspaces.flatMap((w) =>
+        [...w.architects, ...w.builders].map((row) => row.terminalId));
+
+      it('locally, with the key: each live writable agent names its terminal and its harness', async () => {
+        const report = await readAgents();
+        expect(terminalIds(report)).toEqual(['term-main', 'term-b7']);
+        // Tower's own resolver, from the session's command.
+        expect(report.workspaces[0].architects[0].harness).toBe('claude');
+      });
+
+      it('through Codev Cloud with the tunnel connected to a registered server: the same', async () => {
+        const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
+        mockConnectedCloudServerUrl.mockReturnValue('https://cloud.example');
+        expect(terminalIds(await readAgents({ [TUNNEL_PROXY_HEADER]: '1' }))).toEqual(['term-main', 'term-b7']);
+      });
+
+      it.each(['1', 'yes'])('through the tunnel (marker %j) with no connected registration: neither field on any row', async (marker) => {
+        const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
+        const report = await readAgents({ [TUNNEL_PROXY_HEADER]: marker });
+        expect(report.workspaces[0].architects).toHaveLength(1);
+        expect(report.workspaces[0].builders).toHaveLength(1);
+        expect(JSON.stringify(report)).not.toContain('terminalId');
+        expect(JSON.stringify(report)).not.toContain('harness');
+        // The shared build is untouched: a local read right after still names them.
+        expect(terminalIds(await readAgents())).toEqual(['term-main', 'term-b7']);
+      });
     });
 
     it('is behind the key, like /api/machine', async () => {

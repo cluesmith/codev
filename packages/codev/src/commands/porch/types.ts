@@ -304,6 +304,13 @@ export interface ProjectState {
   opt_in_reviews?: boolean;
   started_at: string;
   updated_at: string;
+  /**
+   * When the current (`phase`, `current_plan_phase`) pair began: an ISO 8601 UTC instant (Spec 2492).
+   * Set by `writeState` whenever a write changes that pair, kept otherwise. Absent in state written
+   * by a porch older than Spec 2492, until its next change of phase; readers then show no time,
+   * never one guessed from `started_at` or `updated_at`.
+   */
+  phase_since?: string;
 }
 
 // ============================================================================
