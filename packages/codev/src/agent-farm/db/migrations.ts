@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import {
   ATTENTION_CHANGES_SCHEMA,
   ATTENTION_FOLLOWUP_SCHEMA,
+  ATTENTION_ICE_SCHEMA,
   ATTENTION_LOG_SCHEMA,
   ATTENTION_REQUEST_DONE_SCHEMA,
   ATTENTION_REQUEST_TRACKED_SCHEMA,
@@ -47,7 +48,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 38;
+export const GLOBAL_CURRENT_VERSION = 39;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -964,6 +965,17 @@ export function runGlobalMigrations(
       return count;
     })();
     log(`[info] Gave the account's coordinator the Machine Manager beside every architect: ${added} grant(s) (Issue #2105)`);
+  }
+
+  // Migration v39: the owner's times on ice (Spec 2496). One new table from ATTENTION_ICE_SCHEMA, the
+  // same text GLOBAL_SCHEMA embeds; no other table is touched. One transaction with its marker.
+  const v39 = db.prepare('SELECT version FROM _migrations WHERE version = 39').get();
+  if (!v39) {
+    db.transaction(() => {
+      db.exec(ATTENTION_ICE_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (39)').run();
+    })();
+    log('[info] Added the attention_item_ice table (Spec 2496)');
   }
 }
 

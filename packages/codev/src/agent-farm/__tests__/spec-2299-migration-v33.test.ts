@@ -17,8 +17,8 @@ import { readRequests } from '../db/attention-thread.js';
 const STEP = 33;
 const STEP_LOG = '[info] Added the attention_request_tracked table (Spec 2299)';
 /** v34 (Spec 2303), v35 (Spec 2296) and v36 (Spec 2410) run after it, adding tables of their own, which this test leaves aside. */
-const NEXT_LOGS = ['[info] Added the Attention log tables (Spec 2303)', '[info] Added the Attention changes and notifications tables (Spec 2296)', '[info] Added the conversation_record table (Spec 2410)', '[info] Added the Attention follow-up tables (Spec 2462)', '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)'];
-const NEXT_TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace', 'attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications', 'conversation_record', 'attention_followup', 'attention_followup_post'];
+const NEXT_LOGS = ['[info] Added the Attention log tables (Spec 2303)', '[info] Added the Attention changes and notifications tables (Spec 2296)', '[info] Added the conversation_record table (Spec 2410)', '[info] Added the Attention follow-up tables (Spec 2462)', '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)', '[info] Added the attention_item_ice table (Spec 2496)'];
+const NEXT_TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace', 'attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications', 'conversation_record', 'attention_followup', 'attention_followup_post', 'attention_item_ice'];
 const ID = 'request.0a1b2c3d';
 
 let dir: string;

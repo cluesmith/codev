@@ -323,10 +323,12 @@ const HOUR = 60 * 60 * 1000;
  * backticks, and a note older than the age a read carries. Nothing elsewhere.
  */
 export function attentionLogRecord(workspacePath: string): AttentionLogRecord {
-  if (workspacePath !== '/w/b') return { firstSeen: new Map(), pageRulings: [] };
+  if (workspacePath !== '/w/b') return { firstSeen: new Map(), pageRulings: [], onIce: new Map() };
   const read = Date.parse(SINCE);
   return {
     firstSeen: new Map([['z-1', read - HOUR]]),
+    // Spec 2496: z-1 is on ice until the owner says.
+    onIce: new Map([['z-1', { since: read - HOUR, until: null }]]),
     pageRulings: [
       { itemId: 'r-1', title: 'Release it?', word: 'ship', text: 'ship\n\nAfter the docs land.', at: read - 2 * HOUR },
       { itemId: 'r-2', title: '', word: null, text: 'Neither: ask me Monday.\nAnd tell main.', at: read - 3 * HOUR },
@@ -438,8 +440,8 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
         path: null,
         name: null,
         hasFile: null,
-        // Issue #2435: optional, absent from a Tower older than it; Issue #2449's `firstSeenAt` and `ownWords` too.
-        items: [{ id: null, question: null, currentRuling: null, askedAt: null, 'kind?': null, 'recommended?': null, 'impact?': null, 'firstSeenAt?': null }],
+        // Issue #2435: optional, absent from a Tower older than it; Issue #2449's `firstSeenAt` and `ownWords` too; Spec 2496's `onIce`.
+        items: [{ id: null, question: null, currentRuling: null, askedAt: null, 'kind?': null, 'recommended?': null, 'impact?': null, 'firstSeenAt?': null, 'onIce?': { since: null, until: null } }],
         'ownWords?': [{ id: null, question: null, word: null, words: null, answeredAt: null }],
         // Spec 2462: absent on older Towers; recent Towers send [] when no follow-up is active.
         'followups?': [{ id: null, architect: null, title: null, owes: null, dueAt: null, openedAt: null, latestNewsAt: null }],

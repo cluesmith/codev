@@ -4,8 +4,8 @@
  * told there as its item is then.
  *
  * A change wakes as one of three kinds, each named by the fixed word that starts its line:
- * - `WAITING`: an item filed that waits on the person, as it was last compared. One ruled or closed since wakes
- *   nobody;
+ * - `WAITING`: an item filed, or back from ice (Spec 2496), that waits on the person, as it was last compared. One
+ *   ruled, closed or put on ice since wakes nobody; putting one on ice always rides;
  * - `WORDS`: a ruling in the person's own words, alone or beside one of the item's listed words;
  * - `ANSWERED`: an answer to a request the person tracks (Spec 2299), which they rely on the Machine Manager to
  *   see, while it stands as last compared: the request still waits on the person, not replied to, set aside
@@ -51,7 +51,7 @@ function stillStuck(change: UntoldRow): boolean {
 
 /** The kind a change wakes as at `now`, whoever receives it; `pending` while a stuck one may yet wake; null when it rides. */
 function wakingKind(change: UntoldRow, now: number): WakingKind | 'pending' | null {
-  if (change.kind === 'item' && change.what === 'filed') return entryWaits(change.state) ? 'waiting' : null;
+  if (change.kind === 'item' && (change.what === 'filed' || change.what === 'thawed')) return entryWaits(change.state) ? 'waiting' : null;
   if (change.kind === 'item' && change.what === 'worded') return 'words';
   if (change.kind === 'request' && change.what === 'answered') return entryTracked(change.state) && entryWaits(change.state) ? 'answered' : null;
   if (change.kind === 'stuck' && change.what === 'appeared' && stillStuck(change)) {

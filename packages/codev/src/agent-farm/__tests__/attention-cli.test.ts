@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressBookWorkspace, DecisionQaEntry, DecisionRequest, DecisionThread, MachineDecisionsReport } from '@cluesmith/codev-types';
 import { trackNotice } from '../servers/decisions/thread.js';
+import { logger } from '../utils/logger.js';
 
 const sender = vi.hoisted(() => ({ from: 'architect:main', workspace: '/w/one' as string | undefined, root: '/w/one' as string | null }));
 vi.mock('../commands/send.js', () => ({
@@ -23,6 +24,7 @@ const client = vi.hoisted(() => ({
   probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn(), getDecisionRequests: vi.fn(),
   trackDecisionRequest: vi.fn(), getMachineDecisions: vi.fn(), getAddressBook: vi.fn(), getAttentionHistory: vi.fn(),
   openDecisionFollowup: vi.fn(), endDecisionFollowup: vi.fn(),
+  getDecisions: vi.fn(), iceDecisionItems: vi.fn(), uniceDecisionItems: vi.fn(),
 }));
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
@@ -30,7 +32,8 @@ vi.mock('../lib/tower-client.js', async (importOriginal) => ({
 }));
 
 const {
-  answeredMessage, attentionAnswer, attentionDone, attentionFollow, attentionRequests, attentionShow, attentionTrack, attentionTracked, renderRequests, renderThread,
+  answeredMessage, attentionAnswer, attentionDone, attentionFollow, attentionIce, attentionRequests, attentionShow, attentionTrack, attentionTracked,
+  attentionUnice, iceUntil, renderRequests, renderThread,
 } = await import('../commands/attention.js');
 
 let dir: string;
@@ -45,6 +48,9 @@ beforeEach(() => {
   client.getDecisionRequests.mockReset();
   client.openDecisionFollowup.mockReset();
   client.endDecisionFollowup.mockReset();
+  client.getDecisions.mockReset();
+  client.iceDecisionItems.mockReset();
+  client.uniceDecisionItems.mockReset();
   // Spec 2303: nothing logged here; what `show` prints of a closed item is spec-2303-history-command's.
   client.getAttentionHistory.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, entries: [], more: false } });
   client.trackDecisionRequest.mockReset();
@@ -545,5 +551,130 @@ describe('Spec 2462 architect follow-up commands', () => {
     await attentionShow({ id });
     expect(printed.join('\n')).toContain(`${id} (ended): Migration check`);
     expect(printed.join('\n')).toContain('It finished.');
+  });
+});
+
+describe('Spec 2496: afx attention ice and unice', () => {
+  const FLAG = '--a-human-explicitly-approved-this';
+  type OnIce = { since: string; until: string | null } | null | undefined;
+  const item = (id: string, onIce: OnIce) => ({ id, currentRuling: '', qa: [], ...(onIce !== undefined && { onIce }) });
+  const doc = (...items: ReturnType<typeof item>[]) => ({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items } } });
+  const parked = { since: '2026-12-20T09:00:00.000Z', until: null };
+  let messages: string[];
+
+  beforeEach(() => {
+    messages = [];
+    for (const level of ['info', 'success', 'warn'] as const) {
+      vi.spyOn((logger as unknown as Record<string, (m: string) => void>), level).mockImplementation((m: string) => { messages.push(`${level}: ${m}`); });
+    }
+  });
+
+  it('refuses without the flag, before reading anything', async () => {
+    await expect(attentionIce({ ids: ['web-4'] })).rejects.toThrow(`Putting an item on ice is the owner's decision. Run it on their word only, with ${FLAG}.`);
+    expect(client.probeHealth).not.toHaveBeenCalled();
+    expect(client.iceDecisionItems).not.toHaveBeenCalled();
+  });
+
+  it('parks the items in this workspace, until the owner says, and says so', async () => {
+    client.getDecisions.mockResolvedValue(doc(item('web-4', null), item('web-5', null)));
+    client.iceDecisionItems.mockResolvedValue(doc(item('web-4', parked), item('web-5', parked)));
+    await attentionIce({ ids: ['web-4', 'web-5'], approved: true });
+    expect(client.iceDecisionItems.mock.calls).toEqual([['/w/one', { ids: ['web-4', 'web-5'] }]]);
+    expect(messages).toEqual([
+      'success: Put web-4 on ice, until the owner says: it no longer counts as waiting, and its architect is told.',
+      'success: Put web-5 on ice, until the owner says: it no longer counts as waiting, and its architect is told.',
+    ]);
+  });
+
+  it('sends --until as an instant: a day is 00:00 here, a time keeps its zone', async () => {
+    client.getDecisions.mockResolvedValue(doc(item('web-4', null)));
+    client.iceDecisionItems.mockResolvedValue(doc(item('web-4', { since: parked.since, until: '2099-01-02T08:00:00.000Z' })));
+    await attentionIce({ ids: ['web-4'], until: '2099-01-02T09:00:00+01:00', approved: true });
+    expect(client.iceDecisionItems.mock.calls[0][1]).toEqual({ ids: ['web-4'], until: '2099-01-02T08:00:00.000Z' });
+    expect(messages[0]).toContain('Put web-4 on ice, until 2099-01-02 08:00 UTC');
+    expect(iceUntil('2099-01-02')).toBe(new Date(2099, 0, 2).toISOString());
+  });
+
+  it('refuses a malformed --until, or one not in the future, before any call', async () => {
+    await expect(attentionIce({ ids: ['web-4'], until: 'tomorrow', approved: true })).rejects.toThrow("--until takes a day (2026-12-22) or a time with its zone (2026-12-22T08:00:00Z), not 'tomorrow'.");
+    await expect(attentionIce({ ids: ['web-4'], until: '2026-02-30', approved: true })).rejects.toThrow('not \'2026-02-30\'');
+    await expect(attentionIce({ ids: ['web-4'], until: '2020-01-01', approved: true })).rejects.toThrow('--until 2020-01-01 is not in the future, so nothing was put on ice.');
+    expect(iceUntil('2026-12-20T10:00:00Z', Date.parse('2026-12-20T09:00:00Z'))).toBe('2026-12-20T10:00:00.000Z');
+    expect(() => iceUntil('2026-12-20T09:00:00Z', Date.parse('2026-12-20T09:00:00Z'))).toThrow('not in the future');
+    expect(client.probeHealth).not.toHaveBeenCalled();
+  });
+
+  it('says an item already on ice is left as it is, and how to change its date', async () => {
+    const dated = { since: parked.since, until: '2099-01-02T08:00:00.000Z' };
+    client.getDecisions.mockResolvedValue(doc(item('web-4', dated)));
+    client.iceDecisionItems.mockResolvedValue(doc(item('web-4', dated)));
+    await attentionIce({ ids: ['web-4'], approved: true });
+    expect(messages).toEqual([
+      'warn: web-4 was already on ice, until 2099-01-02 08:00 UTC; left as it is. To change its date, bring it back (afx attention unice web-4) and put it on ice again.',
+    ]);
+  });
+
+  it("gives Tower's own words when it refuses the batch", async () => {
+    client.getDecisions.mockResolvedValue(doc(item('web-4', null)));
+    client.iceDecisionItems.mockResolvedValue(refusal('item-unsettled', 'Item web-9 was written moments ago, so nothing was put on ice; press again in a moment.'));
+    await expect(attentionIce({ ids: ['web-4', 'web-9'], approved: true })).rejects.toThrow('Item web-9 was written moments ago');
+    expect(messages).toEqual([]);
+  });
+
+  it('never reports an item parked that Tower did not read back on ice', async () => {
+    client.getDecisions.mockResolvedValue(doc(item('web-4', null)));
+    client.iceDecisionItems.mockResolvedValue(doc(item('web-4', null)));
+    await expect(attentionIce({ ids: ['web-4'], approved: true })).rejects.toThrow('Tower answered, but web-4 is not on ice in what it read back.');
+  });
+
+  it('says Tower is older, for a route it lacks and for a read without onIce', async () => {
+    client.getDecisions.mockResolvedValue(doc(item('web-4', undefined)));
+    await expect(attentionIce({ ids: ['web-4'], approved: true })).rejects.toThrow('The running Tower is older than this CLI: it cannot put items on ice.');
+    await expect(attentionUnice({ ids: ['web-4'] })).rejects.toThrow('The running Tower is older than this CLI: it cannot put items on ice.');
+    client.getDecisions.mockResolvedValue(doc(item('web-4', null)));
+    client.iceDecisionItems.mockResolvedValue({ kind: 'unreadable', status: 404 });
+    await expect(attentionIce({ ids: ['web-4'], approved: true })).rejects.toThrow('older than this CLI: it cannot put items on ice');
+    expect(client.uniceDecisionItems).not.toHaveBeenCalled();
+  });
+
+  it('says when there is no workspace here', async () => {
+    sender.root = null;
+    await expect(attentionIce({ ids: ['web-4'], approved: true })).rejects.toThrow('This directory is in no workspace.');
+    await expect(attentionUnice({ ids: ['web-4'] })).rejects.toThrow('This directory is in no workspace.');
+  });
+
+  it('unice brings back what was on ice, and says one not on ice changed nothing', async () => {
+    client.getDecisions.mockResolvedValue(doc(item('web-4', parked), item('web-5', null)));
+    client.uniceDecisionItems.mockResolvedValue(doc(item('web-4', null), item('web-5', null)));
+    await attentionUnice({ ids: ['web-4', 'web-5', 'web-6'] });
+    expect(client.uniceDecisionItems.mock.calls).toEqual([['/w/one', { ids: ['web-4', 'web-5', 'web-6'] }]]);
+    expect(messages).toEqual([
+      'success: Brought web-4 back from ice: it waits on the owner again, and its architect is told.',
+      'info: web-5 was not on ice; nothing changed.',
+      'info: web-6 was not on ice; nothing changed.',
+    ]);
+  });
+
+  it('unice never reports back an item Tower still reads on ice', async () => {
+    client.getDecisions.mockResolvedValue(doc(item('web-4', parked)));
+    client.uniceDecisionItems.mockResolvedValue(doc(item('web-4', parked)));
+    await expect(attentionUnice({ ids: ['web-4'] })).rejects.toThrow('Tower answered, but web-4 is still on ice in what it read back.');
+  });
+
+  it('show prints the time on ice now and each earlier one under the heading', () => {
+    const thread: DecisionThread = {
+      id: 'web-4', open: true, qa: [], ice: [
+        { since: '2026-12-01T09:00:00.000Z', until: null, endedAt: '2026-12-02T10:30:00.000Z', endedBy: 'owner' },
+        { since: '2026-12-03T09:00:00.000Z', until: '2026-12-04T00:00:00.000Z', endedAt: '2026-12-04T00:00:05.000Z', endedBy: 'date' },
+        { since: '2026-12-19T09:00:00.000Z', until: '2099-01-02T08:00:00.000Z', endedAt: null, endedBy: null },
+      ],
+    };
+    expect(renderThread(thread).slice(0, 4)).toEqual([
+      'web-4 (open)',
+      'Was on ice 2026-12-01 09:00 UTC – 2026-12-02 10:30 UTC (brought back by the owner)',
+      'Was on ice 2026-12-03 09:00 UTC – 2026-12-04 00:00 UTC (at its date)',
+      'On ice since 2026-12-19 09:00 UTC, until 2099-01-02 08:00 UTC',
+    ]);
+    expect(renderThread({ id: 'web-4', open: true, qa: [] })).toEqual(['web-4 (open)', '', 'No questions.']);
   });
 });

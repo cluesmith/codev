@@ -5,6 +5,8 @@
 // what order, is decided on ids and times alone; texts are read only for those. One read transaction
 // covers it all, so an export is the state of one moment.
 
+import { icePeriodsOfStays } from '../db/attention-ice.js';
+import { icePeriod } from './decisions/thread.js';
 import type http from 'node:http';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
@@ -283,6 +285,7 @@ function withWords(db: Database.Database, chosen: readonly LogChosen[], workspac
       })),
       closingLine: times.closingLine,
       qa: (isRequestId(itemId) || isFollowupId(itemId)) ? [] : recordedEntries(db, threadOf(times)),
+      ice: (icePeriodsOfStays(db, [times.row]).get(times.row) ?? []).map(icePeriod),
     };
   });
 }

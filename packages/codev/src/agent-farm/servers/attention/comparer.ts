@@ -21,6 +21,7 @@
 import type Database from 'better-sqlite3';
 import type { MachineManagerStateName, StuckTerminal } from '@cluesmith/codev-types';
 import { pruneToldChanges, readSeen, recordComparison } from '../../db/attention-changes.js';
+import { iceNow } from '../../db/attention-ice.js';
 import { openRequestCounts } from '../../db/attention-thread.js';
 import { getGlobalDb } from '../../db/index.js';
 import { towerNotificationStands } from '../../db/notifications.js';
@@ -193,7 +194,8 @@ export class AttentionComparer {
     for (const [workspacePath, read] of reads) {
       const reader = this.deps.threads(workspacePath);
       waiting.count += openRequestCounts(reader.db, reader.workspacePath).waiting;
-      if (read.open !== null) waiting.count += unruledCount(read.open);
+      // Spec 2496: an item on ice waits on nobody.
+      if (read.open !== null) waiting.count += unruledCount(read.open, new Set(iceNow(reader.db, reader.workspacePath, this.deps.now()).keys()));
       else if (read.hasFile !== false) waiting.unreadable.push(reader.workspacePath);
     }
     return waiting;
@@ -254,8 +256,10 @@ export class AttentionComparer {
 
 function settledFile(read: DecisionsFileRead, reader: ThreadReader): AttentionFile {
   if (read.open !== null) {
-    const { items } = withItemThreads(read.open, reader);
-    return { state: 'read', items: { entries: itemEntries(items), open: items.length, waiting: unruledCount(read.open) } };
+    const threaded = withItemThreads(read.open, reader);
+    const { items } = threaded;
+    // Spec 2496: the items carry `onIce`, which the count leaves out.
+    return { state: 'read', items: { entries: itemEntries(items), open: items.length, waiting: unruledCount(threaded, new Set()) } };
   }
   if (read.hasFile === false) return { state: 'read', items: { entries: [], open: 0, waiting: 0 } };
   return { state: 'unreadable', reason: oneLine(read.reason ?? 'no reason given', MAX_ATTENTION_REASON) };

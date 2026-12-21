@@ -3,7 +3,7 @@
  * history --json` writes it. Every time is ISO 8601 UTC.
  */
 
-import type { DecisionFollowup, DecisionKind, DecisionQaEntry } from './api.js';
+import type { DecisionFollowup, DecisionKind, DecisionQaEntry, IcePeriod } from './api.js';
 
 /** `GET`: the log, newest first. Behind the local key, and never through Codev Cloud's tunnel. */
 export const ATTENTION_HISTORY_ROUTE = '/api/machine/attention-history';
@@ -88,6 +88,11 @@ export interface AttentionHistoryEntry {
   qa: DecisionQaEntry[];
   /** The kept metadata and posts of a follow-up, separate from an item's/request's QA. */
   followup?: DecisionFollowup;
+  /**
+   * Spec 2496: an item's times on ice during this stay, oldest first; `[]` when it never was. Absent on a
+   * request and a follow-up, and from a Tower older than Spec 2496.
+   */
+  ice?: IcePeriod[];
 }
 
 export type AttentionHistoryRefusalCode = 'invalid-request' | 'workspace-unknown' | 'workspace-ambiguous';

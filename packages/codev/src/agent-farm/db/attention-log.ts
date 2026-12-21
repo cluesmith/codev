@@ -13,6 +13,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { isRequestId, type WorkspaceRowAttentionItem } from '@cluesmith/codev-types';
 import type { LoggedItem, LoggedList } from '../servers/decisions/logged-list.js';
+import { endIceOnLeave, endIceOnRuling } from './attention-ice.js';
 import type { DbAttentionItemRuling, DbAttentionItemText, DbAttentionRemovedWorkspace } from './types.js';
 
 /** What the key of a removed workspace's kept rows begins with. No absolute path on any platform does. */
@@ -63,8 +64,8 @@ export interface ClosedEntry {
  * 3. an unpaired item reopens the newest closed entry of its id whose last text is the same, else it
  *    is a new entry;
  * 4. a ruling that differs from the one standing lifts that one and, unless empty, is added: route
- *    `tab` for the item `tabRuling` names, else `file`;
- * 5. an unpaired open entry has left the list;
+ *    `tab` for the item `tabRuling` names, else `file`; a ruling added ends the entry's time on ice (Spec 2496);
+ * 5. an unpaired open entry has left the list, and its time on ice ends (Spec 2496);
  * 6. each closed entry of an id `## Ruled` lists takes, or follows, its line ({@link takeClosingLines}).
  *
  * Calling it again with the same list changes nothing.
@@ -113,7 +114,12 @@ export function recordList(db: Database.Database, workspacePath: string, list: L
     });
 
     const leave = db.prepare('UPDATE attention_item SET left_at = ? WHERE id = ?');
-    for (const entry of open) if (!taken.has(entry.id)) leave.run(now, entry.id);
+    for (const entry of open) {
+      if (taken.has(entry.id)) continue;
+      leave.run(now, entry.id);
+      // Spec 2496: closing ends its time on ice for good; a stay reopened later is not on ice again.
+      endIceOnLeave(db, entry.id, now);
+    }
 
     takeClosingLines(db, workspacePath, list.closingLines);
   }).immediate();
@@ -156,6 +162,8 @@ function recordRuling(
   if (item.ruling === '') return;
   db.prepare('INSERT INTO attention_item_ruling (item, at, route, word, text) VALUES (?, ?, ?, ?, ?)')
     .run(entry, options.now, options.route, item.word, item.ruling);
+  // Spec 2496: a word under its line ends its time on ice.
+  endIceOnRuling(db, entry, options.now);
 }
 
 /**

@@ -31,6 +31,16 @@ export function fakeRequestsHost() {
   } satisfies DecisionsViewHost;
 }
 
+/** Spec 2496: a Decisions host that also takes questions and puts items on ice and brings them back. */
+export function fakeIceHost() {
+  return {
+    ...fakeDecisionsHost(),
+    ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>(async (): Promise<DecisionRulingResult> => ({ kind: 'error', message: 'ask is not set up in this test' })),
+    iceItems: vi.fn<NonNullable<DecisionsViewHost['iceItems']>>(async (): Promise<DecisionRulingResult> => ({ kind: 'error', message: 'iceItems is not set up in this test' })),
+    uniceItems: vi.fn<NonNullable<DecisionsViewHost['uniceItems']>>(async (): Promise<DecisionRulingResult> => ({ kind: 'error', message: 'uniceItems is not set up in this test' })),
+  } satisfies DecisionsViewHost;
+}
+
 /** Spec 2338: a Decisions host that also reads History, both of its members. */
 export function fakeHistoryHost() {
   return {

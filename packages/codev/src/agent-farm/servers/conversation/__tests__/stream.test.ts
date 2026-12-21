@@ -1288,6 +1288,33 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     return readings;
   }
 
+  /**
+   * Issue #2485: every length of `res`'s queue Tower reads from now on, so a test can tell whether the
+   * window was still queued at each of Tower's checks. How much of a window the operating system's
+   * socket buffers take from the queue, and when, depends on the machine and its load; what Tower
+   * saw does not.
+   */
+  function queueReadings(res: http.ServerResponse): number[] {
+    const readings: number[] = [];
+    let proto: object | null = Object.getPrototypeOf(res);
+    let getter: (() => number) | undefined;
+    while (proto !== null && getter === undefined) {
+      getter = Object.getOwnPropertyDescriptor(proto, 'writableLength')?.get as (() => number) | undefined;
+      proto = Object.getPrototypeOf(proto);
+    }
+    if (getter === undefined) throw new Error('writableLength has no getter on the response');
+    const read = getter;
+    Object.defineProperty(res, 'writableLength', {
+      configurable: true,
+      get(this: http.ServerResponse) {
+        const length = read.call(this);
+        readings.push(length);
+        return length;
+      },
+    });
+    return readings;
+  }
+
   /** The numbers in Tower's one line for the stream it ended. */
   function endedNumbers(): { queued: number; bound: number; allowance: number } {
     const ended = logs.filter(line => line.includes('ended a stream'));

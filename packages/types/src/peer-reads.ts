@@ -17,7 +17,7 @@
  */
 
 import type { AgentState, NeedsInputDetail } from './agent-state.js';
-import { FOLLOWUP_OWES_MAX, FOLLOWUP_TITLE_MAX, type DecisionKind, type FollowupSummary } from './api.js';
+import { FOLLOWUP_OWES_MAX, FOLLOWUP_TITLE_MAX, type DecisionKind, type FollowupSummary, type ItemOnIce } from './api.js';
 import type { MachineManagerStateName } from './machine-manager.js';
 import type { MachineHarnessQuota } from './machine-reads.js';
 import type { MachineHarnessName } from './machine-status.js';
@@ -313,6 +313,11 @@ export interface PeerDecisionItem {
    * older than #2449.
    */
   firstSeenAt?: string | null;
+  /**
+   * Spec 2496: whether the owner put it on ice (parked, not answered): null when not. A reader leaves an item
+   * on ice out of the waiting count. Absent from a Tower older than Spec 2496: read it as null.
+   */
+  onIce?: ItemOnIce | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -727,6 +732,8 @@ export const PEER_READ_RULES = {
                   impact: { kind: 'string', string: 'impact', nullable: true, optional: true },
                   // Issue #2449: optional, so a read of a Tower older than #2449 still checks.
                   firstSeenAt: { kind: 'string', string: 'instant', nullable: true, optional: true },
+                  // Spec 2496: optional, so a read of a Tower older than Spec 2496 still checks; an older reader drops it.
+                  onIce: { kind: 'object', nullable: true, optional: true, fields: { since: instant, until: instantOrNull } },
                 },
               },
             },

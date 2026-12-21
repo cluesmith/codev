@@ -98,8 +98,10 @@ import {
   handleDecisionsAsk,
   handleDecisionsGet,
   handleDecisionsHistory,
+  handleDecisionsIce,
   handleDecisionsImage,
   handleDecisionsRule,
+  handleDecisionsUnice,
   handleDecisionsThread,
   handleDecisionsWorkspaceStopped,
   handleRequestsDone,
@@ -3045,6 +3047,14 @@ function saveTabMessage(to: MessageRecipient, fromWorkspace: string, message: st
 }
 
 /**
+ * Spec 2496: save a line to one of a workspace's architects as the owner's own, from its Attention tab, as the
+ * routes save the lines of the owner's presses. For the dated-return sweep, which offers it through the drainer.
+ */
+export function saveAttentionTabLine(workspacePath: string, architect: string, message: string): void {
+  saveTabMessage(tabArchitect(workspacePath, architect), workspacePath, message);
+}
+
+/**
  * Offer a saved message to the same gated delivery `handleSend` uses; a busy line holds it for the
  * backstop, and a recipient that is not running holds it (`no-live-pty`).
  */
@@ -4611,6 +4621,8 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'POST decisions/requests': 'request',
   'POST decisions/requests/done': 'done',
   'POST decisions/requests/track': 'track',
+  'POST decisions/ice': 'ice',
+  'POST decisions/unice': 'unice',
   'POST decisions/followups': 'follow',
   'POST decisions/followups/done': 'follow-done',
 };
@@ -4849,7 +4861,14 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'POST' && apiPath === 'decisions/rule') {
       const notify = (message: string) => notifyHubOfRuling(workspacePath, message, ctx.log);
-      return handleDecisionsRule(req, res, workspacePath, ctx.log, notify, towerThreadReader(workspacePath), stuck);
+      return handleDecisionsRule(req, res, workspacePath, ctx.log, notify, towerThreadReader(workspacePath), stuck, decisionsThreadPorts(workspacePath, ctx.log));
+    }
+    // Spec 2496: the owner puts items on ice, and brings them back.
+    if (req.method === 'POST' && apiPath === 'decisions/ice') {
+      return handleDecisionsIce(req, res, workspacePath, ctx.log, decisionsThreadPorts(workspacePath, ctx.log), stuck);
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/unice') {
+      return handleDecisionsUnice(req, res, workspacePath, ctx.log, decisionsThreadPorts(workspacePath, ctx.log), stuck);
     }
     if (req.method === 'POST' && apiPath === 'decisions/ask') {
       return handleDecisionsAsk(req, res, workspacePath, ctx.log, decisionsThreadPorts(workspacePath, ctx.log), stuck);

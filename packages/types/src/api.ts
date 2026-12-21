@@ -990,6 +990,23 @@ export type DecisionsFileProblem = 'open-missing' | 'open-multiple' | 'ruled-mul
 /** Spec 2209: what an item asks of the owner, from its `**Kind:**` line. */
 export type DecisionKind = 'decision' | 'task' | 'information' | 'operational';
 
+/** Spec 2496: an item the owner put on ice: parked, not answered. Times are ISO-8601 UTC. */
+export interface ItemOnIce {
+  since: string;
+  /** When it comes back by itself; null: until the owner says. */
+  until: string | null;
+}
+
+/** Spec 2496: how a time on ice ended. */
+export type IceEndedBy = 'owner' | 'date' | 'answered' | 'closed';
+
+/** Spec 2496: one time on ice of an item, ended or not. Times are ISO-8601 UTC. */
+export interface IcePeriod extends ItemOnIce {
+  /** Null while it is on ice. */
+  endedAt: string | null;
+  endedBy: IceEndedBy | null;
+}
+
 export interface DecisionItem {
   id: string;
   stamp: DecisionStamp | null;
@@ -1019,6 +1036,11 @@ export interface DecisionItem {
   problems: DecisionItemProblem[];
   /** Whether the tab may write a ruling for this item. */
   writable: boolean;
+  /**
+   * Spec 2496: whether the owner put it on ice: null when not. An item on ice waits on nobody, and no
+   * waiting count takes it in. Absent from a Tower that has no ice: read it as null, and offer no ice.
+   */
+  onIce?: ItemOnIce | null;
 }
 
 export interface DecisionsDocument {
@@ -1126,7 +1148,25 @@ export type DecisionsRefusalCode =
   | 'request-done'
   | 'followup-unknown'
   | 'followup-ended'
-  | 'not-followup-opener';
+  | 'not-followup-opener'
+  /**
+   * Spec 2496: Tower has not yet recorded the item as open (it was written moments ago and its file has
+   * not settled), so it cannot be put on ice yet; press again in a moment.
+   */
+  | 'item-unsettled';
+
+/** Spec 2496: POST …/api/decisions/ice — put items on ice, all or none. */
+export interface DecisionsIceBody {
+  /** One or more distinct ids of open items. */
+  ids: string[];
+  /** ISO-8601 instant, in the future, when they come back by themselves; absent: until the owner says. */
+  until?: string;
+}
+
+/** Spec 2496: POST …/api/decisions/unice — bring items back from ice. */
+export interface DecisionsUniceBody {
+  ids: string[];
+}
 
 /** GET …/api/decisions. */
 export type DecisionsReadResponse =
@@ -1158,6 +1198,8 @@ export interface DecisionThread {
   qa: DecisionQaEntry[];
   /** A follow-up's independent posts, not question/answer pairs. `qa` is empty on this thread. */
   followup?: DecisionFollowup;
+  /** Spec 2496: the item's times on ice, oldest first; absent with none, and from an older Tower. */
+  ice?: IcePeriod[];
 }
 
 /** GET …/api/decisions/thread?id=. */

@@ -12,6 +12,8 @@
 //   POST /workspace/<enc>/api/decisions/requests    → a new request to `main`, or a reply on one
 //   POST /workspace/<enc>/api/decisions/requests/done → the owner ends a request
 //   POST /workspace/<enc>/api/decisions/requests/track → the owner tracks one (Spec 2299)
+//   POST /workspace/<enc>/api/decisions/ice         → the owner puts items on ice (Spec 2496)
+//   POST /workspace/<enc>/api/decisions/unice       → the owner brings them back (Spec 2496)
 //
 // The document and ruling routes never read a path from the request: the file is the
 // configured one, resolved and contained by file.ts at every call. A write takes its turn
@@ -54,6 +56,7 @@ import {
   type DecisionsRuleResponse,
   type DecisionsThreadResponse,
 } from '@cluesmith/codev-types';
+import { endAnswered, iceItems, uniceItems, type IceEvent } from '../../db/attention-ice.js';
 import { addFollowupNews, endFollowup, openFollowup, replyToFollowup, type FollowupWrite } from '../../db/attention-followups.js';
 import {
   askedBefore,
@@ -78,12 +81,14 @@ import { readHistory, readHistoryCard, type HistoryFile } from './history.js';
 import { rulingNotice, type RulingNotifier } from './notice.js';
 import { fileZoneOf, parseDecisions, toDecisionsDocument } from './parse.js';
 import { NO_FILE_VERSION } from './recorder.js';
+import { iceMessages } from './ice-lines.js';
 import { spliceRuling, type RulingRequest } from './splice.js';
 import {
   documentForPage,
   followupReplyMessage,
   followupThread,
   isEmptyText,
+  itemIcePeriods,
   MAX_THREAD_TEXT_LENGTH,
   nobodyToAsk,
   questionMessage,
@@ -147,6 +152,7 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'workspace-stopped': 409,
   'request-done': 409,
   'followup-ended': 409,
+  'item-unsettled': 409,
   'structure-changed': 422,
   'image-too-large': 413,
   'not-an-image': 415,
@@ -185,7 +191,7 @@ function sendRefusal(res: http.ServerResponse, refused: Refusal): void {
  * What a request to a decisions route asks for: the routes that read, and each that records
  * something (Spec 2269: `request`, a new request or a reply; `done`, ending one; Spec 2299: `track`).
  */
-export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer' | 'request' | 'done' | 'track' | 'follow' | 'follow-done';
+export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer' | 'request' | 'done' | 'track' | 'follow' | 'follow-done' | 'ice' | 'unice';
 
 /** Issue #2156: what a stopped workspace's answer says after "its Attention items are not read". */
 const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
@@ -198,6 +204,8 @@ const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
   track: ' and this request was not tracked. Start it, then press Track again.',
   follow: ' and no follow-up was opened. Start it, then open the follow-up again.',
   'follow-done': ' and this follow-up was not ended. Start it, then run Done again.',
+  ice: ' and nothing was put on ice. Start it, then press Put on ice again.',
+  unice: ' and nothing was brought back. Start it, then press Bring back again.',
 };
 
 /**
@@ -388,7 +396,7 @@ export async function handleDecisionsImage(res: http.ServerResponse, workspacePa
  * How a route that records something refuses: logged (never the text it was sent), then answered. A
  * body over the limit is refused as {@link refuseOversizedBody} does.
  */
-function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer' | 'request' | 'Done' | 'Track' | 'Follow') {
+function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer' | 'request' | 'Done' | 'Track' | 'Follow' | 'Put on ice' | 'Bring back') {
   return ({ tooLarge, ...refused }: Refusal & { tooLarge?: true }, id?: string): void => {
     log('WARN', `Attention ${what} refused${id ? ` for ${id}` : ''} (${refused.code}): ${refused.message}`);
     if (tooLarge) refuseOversizedBody(req, res, refused, DECISIONS_REFUSAL_STATUS[refused.code]);
@@ -409,6 +417,7 @@ export async function handleDecisionsRule(
   notify: RulingNotifier,
   threads: ThreadReader,
   stuck: StuckReader,
+  inbox?: IceInbox,
 ): Promise<void> {
   const refuse = refuser(req, res, log, 'ruling');
 
@@ -441,8 +450,27 @@ export async function handleDecisionsRule(
 
   log('INFO', `Attention ruling written for ${ruling.id} into ${displayPath}`);
   const written = parseDecisions(outcome.text);
+  // Spec 2496: an item answered while on ice comes off it, and its architect is told, before the log records the
+  // ruling: the log would end its time on ice too, and tell nobody.
+  // The ruling is already in the file, so a failure here must not fail the press: the item still comes off
+  // ice, with no line, and the loss is said loudly.
+  let offIce: { saved: SavedIceLine[] } | null = null;
+  if (inbox) {
+    const off = { workspacePath: threads.workspacePath, itemId: ruling.id };
+    try {
+      offIce = saveIceLines(threads, inbox, (save) => endAnswered(threads.db, { ...off, now: Date.now() }, save));
+    } catch (err) {
+      log('ERROR', `Attention ruling for ${ruling.id} was written, but its OFF ICE line could not be saved, so its architect is not told it came off ice: ${(err as Error).message}`);
+      try {
+        endAnswered(threads.db, { ...off, now: Date.now() }, () => {});
+      } catch (endErr) {
+        log('ERROR', `Attention ruling for ${ruling.id} was written, but its time on ice could not be ended here (the log ends it with the ruling): ${(endErr as Error).message}`);
+      }
+    }
+  }
   threads.log?.ruled(written.version, outcome.text, ruling.id);
   send(res, 200, { ok: true, document: await documentForPage(toDecisionsDocument(written, displayPath), threads, stuck) });
+  if (offIce && inbox) await offerIceLines(offIce.saved, inbox, log);
 
   try {
     await notify(rulingNotice(ruling));
@@ -646,10 +674,11 @@ export async function handleDecisionsThread(
   if (!read.ok && read.code !== 'not-found') return sendRefusal(res, read);
   const item = read.ok ? read.document.items.find((candidate) => candidate.id === id) : undefined;
   const recorded = recordedEntries(threads.db, readThreads(threads.db, threads.workspacePath, [id]).get(id) ?? []);
-  if (!item && recorded.length === 0) {
+  const ice = itemIcePeriods(threads, id);
+  if (!item && recorded.length === 0 && ice.ice === undefined) {
     return sendRefusal(res, refusal('heading-missing', `There is no open item ${id}, and no question was ever asked on one of that id.`));
   }
-  send(res, 200, { ok: true, thread: { id, open: item !== undefined, qa: [...(item?.qa ?? []), ...recorded] } });
+  send(res, 200, { ok: true, thread: { id, open: item !== undefined, qa: [...(item?.qa ?? []), ...recorded], ...ice } });
 }
 
 // --- History (Spec 2338) ---
@@ -876,6 +905,138 @@ export async function handleRequestsTrack(
   log('INFO', `Attention request ${id} ${outcome === 'already' ? 'was already tracked' : 'tracked'}`);
   send(res, 200, { ok: true, id, requests: recordedTracking(threads) });
   if (outcome === 'recorded') await offerToManager(id, messageId, log, threads);
+}
+
+// --- Ice (Spec 2496) ---
+
+/** The inbox the ice lines go through: the owner's, as a question from the tab. */
+export type IceInbox = Pick<ThreadPorts, 'saveMessage' | 'deliverMessage'>;
+
+/** A line saved for an architect, to offer after the response. */
+interface SavedIceLine {
+  to: string;
+  messageId: string;
+}
+
+/**
+ * Run `write` with a save that puts each architect's lines in the inbox inside its transaction; what it
+ * returned, and the lines saved. An item with no architect to tell is put on ice all the same.
+ */
+function saveIceLines<T>(threads: ThreadReader, inbox: IceInbox, write: (save: (events: readonly IceEvent[]) => void) => T): { result: T; saved: SavedIceLine[] } {
+  const saved: SavedIceLine[] = [];
+  const architects = threads.architects();
+  const result = write((events) => {
+    for (const [to, message] of iceMessages(events, (id) => questionRecipient(id, architects))) {
+      const messageId = randomUUID();
+      inbox.saveMessage(to, message, messageId);
+      saved.push({ to, messageId });
+    }
+  });
+  return { result, saved };
+}
+
+async function offerIceLines(saved: readonly SavedIceLine[], inbox: IceInbox, log: DecisionsLog): Promise<void> {
+  for (const { to, messageId } of saved) {
+    try {
+      await inbox.deliverMessage(to, messageId);
+    } catch (err) {
+      log('WARN', `An Attention ice line was saved, but could not be offered to ${to}: ${(err as Error).message}`);
+    }
+  }
+}
+
+/** An ice body's ids: one or more distinct ids of items, never a request's or a follow-up's. */
+function readIceIds({ ids }: Record<string, unknown>, lost: string): { ok: true; ids: string[] } | Refusal {
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id) => typeof id === 'string' && id !== '')) {
+    return refusal('invalid-request', `"ids" must be a list of one or more item ids, so ${lost}.`);
+  }
+  if (new Set(ids).size !== ids.length) return refusal('invalid-request', `"ids" names an item more than once, so ${lost}.`);
+  const reserved = (ids as string[]).find((id) => isRequestId(id) || isFollowupId(id));
+  if (reserved !== undefined) return refusal('invalid-request', `${reserved} is not an item, so ${lost}.`);
+  return { ok: true, ids: ids as string[] };
+}
+
+/** An ice body's `until`: absent for "until the owner says", else an ISO-8601 instant with its zone, on a day the calendar has. */
+function readIceUntil({ until }: Record<string, unknown>, lost: string): { ok: true; until: number | null } | Refusal {
+  if (until === undefined) return { ok: true, until: null };
+  const at = typeof until === 'string' ? parseInstant(until) : null;
+  if (at === null) return refusal('invalid-request', `"until" must be an ISO-8601 instant with its zone when present, so ${lost}.`);
+  return { ok: true, until: at };
+}
+
+/**
+ * POST …/api/decisions/ice — the owner puts open items on ice (Spec 2496): parked, not answered, until
+ * `until` or until they say. All or none: an id that is not one open item waiting on them, or that Tower has
+ * not yet recorded, refuses the whole press. The records and their architects' lines are saved together; the
+ * lines are offered after the response. An item already on ice is left as it is.
+ */
+export async function handleDecisionsIce(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  workspacePath: string,
+  log: DecisionsLog,
+  threads: ThreadPorts,
+  stuck: StuckReader,
+): Promise<void> {
+  const refuse = refuser(req, res, log, 'Put on ice');
+  const lost = 'nothing was put on ice';
+  const body = await readJsonObject(req);
+  if (!body.ok) return refuse(body);
+  const read = readIceIds(body.body, lost);
+  if (!read.ok) return refuse(read);
+  const until = readIceUntil(body.body, lost);
+  if (!until.ok) return refuse(until);
+  const { ids } = read;
+
+  const doc = await readDocument(workspacePath, threads);
+  if (!doc.ok) return refuse(doc);
+  // Taken after the read, which can wait on the disk, and before the synchronous transaction that uses it:
+  // a date that came during the read is refused, and a record whose date came then is claimed as due.
+  const now = Date.now();
+  if (until.until !== null && until.until <= now) return refuse(refusal('invalid-request', `"until" must be in the future, so ${lost}.`));
+  for (const id of ids) {
+    const found = openItem(doc.document, id, lost);
+    if (!found.ok) return refuse(found, id);
+    if (found.item.currentRuling !== '') return refuse(refusal('already-ruled', `Item ${id} already has your word under it, so ${lost}.`), id);
+  }
+
+  const { result, saved } = saveIceLines(threads, threads, (save) =>
+    iceItems(threads.db, { workspacePath: threads.workspacePath, ids, until: until.until, now }, save));
+  if (!result.ok) {
+    return refuse(refusal('item-unsettled', `Item ${result.unsettled} was written moments ago, so ${lost}; press again in a moment.`), result.unsettled);
+  }
+  const recorded = ids.filter((id) => result.outcomes.get(id) === 'recorded');
+  log('INFO', `Attention items put on ice: ${recorded.length === 0 ? 'none new' : recorded.join(', ')}${saved.length === 0 && recorded.length > 0 ? ' (no architect to tell)' : ''}`);
+  send(res, 200, { ok: true, document: await documentForPage(doc.document, threads, stuck) });
+  await offerIceLines(saved, threads, log);
+}
+
+/**
+ * POST …/api/decisions/unice — the owner brings items back from ice (Spec 2496). One not on ice is left as
+ * it is; each brought back has its architect told, the lines saved with the change and offered after the response.
+ */
+export async function handleDecisionsUnice(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  workspacePath: string,
+  log: DecisionsLog,
+  threads: ThreadPorts,
+  stuck: StuckReader,
+): Promise<void> {
+  const refuse = refuser(req, res, log, 'Bring back');
+  const lost = 'nothing was brought back';
+  const body = await readJsonObject(req);
+  if (!body.ok) return refuse(body);
+  const read = readIceIds(body.body, lost);
+  if (!read.ok) return refuse(read);
+  const doc = await readDocument(workspacePath, threads);
+  if (!doc.ok) return refuse(doc);
+
+  const { result, saved } = saveIceLines(threads, threads, (save) =>
+    uniceItems(threads.db, { workspacePath: threads.workspacePath, ids: read.ids, now: Date.now() }, save));
+  log('INFO', `Attention items brought back from ice: ${result.length === 0 ? 'none on ice' : result.join(', ')}`);
+  send(res, 200, { ok: true, document: await documentForPage(doc.document, threads, stuck) });
+  await offerIceLines(saved, threads, log);
 }
 
 /** A whole number from 0 that JSON carries exactly. */

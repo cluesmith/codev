@@ -27,6 +27,7 @@ import type {
   DecisionsDocument,
   DecisionsHistoryResponse as TowerHistoryResponse,
   DecisionsHistoryTopicResponse as TowerHistoryTopicResponse,
+  DecisionsIceBody,
   DecisionsReadResponse as TowerReadResponse,
   DecisionsRefusalCode,
   DecisionsRequestBody,
@@ -34,6 +35,7 @@ import type {
   DecisionsRequestsResponse as TowerRequestsResponse,
   DecisionsRuleRequest,
   DecisionsRuleResponse as TowerRuleResponse,
+  DecisionsUniceBody,
   OverviewBuilder,
   OverviewData,
   StuckTerminal,
@@ -66,11 +68,14 @@ export type {
   DecisionRequests,
   DecisionsAskRequest,
   DecisionsDocument,
+  DecisionsIceBody,
   DecisionsRefusalCode,
   DecisionsRequestBody,
   DecisionsRequestDoneBody,
   DecisionsRequestTrackBody,
   DecisionsRuleRequest,
+  DecisionsUniceBody,
+  ItemOnIce,
   StuckTerminal,
 } from '@cluesmith/codev-types';
 
@@ -241,6 +246,15 @@ export interface DecisionsViewHost {
    * Without it, or from a Tower whose requests carry no `tracked`, a request shows no Track.
    */
   trackRequest?(body: DecisionsRequestTrackBody): Promise<DecisionRequestResult>;
+  /**
+   * Spec 2496: put open items on ice (`POST …/api/decisions/ice`), all or none; success carries the
+   * document, the items marked `onIce`. With {@link uniceItems}, and from a Tower whose items carry `onIce`,
+   * a card offers Put on ice, the list a Put on ice… control, and an item on ice Bring back; without
+   * either, none of them.
+   */
+  iceItems?(body: DecisionsIceBody): Promise<DecisionRulingResult>;
+  /** Spec 2496: bring items back from ice (`POST …/api/decisions/unice`); success carries the document. */
+  uniceItems?(body: DecisionsUniceBody): Promise<DecisionRulingResult>;
   /**
    * Spec 2294: a stuck terminal's Open: show that agent's session, where a person can answer it. It gets
    * the whole record, for a page to find the session by its `tabId` or its `terminalId`. Called only for

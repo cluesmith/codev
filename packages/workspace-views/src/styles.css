@@ -1790,6 +1790,138 @@ a.attention-row {
   margin-top: 8px;
 }
 
+/* Spec 2496: a card's Put on ice, until… and Bring back: quiet text buttons in a row of their own under the card's actions. */
+.decisions-ice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+
+.decisions-ice .decisions-ask-btn,
+.decisions-on-ice-line .decisions-ask-btn,
+.decisions-ice-many-control .decisions-ask-btn {
+  min-height: 44px;
+  padding: 0 6px;
+  font-family: inherit;
+  font-weight: 600;
+  background: none;
+  border: none;
+}
+
+.decisions-ice .decisions-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.decisions-ice-when,
+.decisions-on-ice-when {
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* The day field: a native date input, at least 44px tall, in the page's colours. */
+.decisions-ice-day {
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--codev-wv-fg, #e0e0e0);
+  background: var(--codev-wv-box, #1a1a1a);
+  border: 1px solid var(--codev-wv-edge, #333333);
+  border-radius: 6px;
+  color-scheme: light dark;
+}
+
+.decisions-ice-day[aria-invalid="true"] {
+  border-color: var(--codev-wv-status-error, #ef4444);
+}
+
+.decisions-ice-problem {
+  flex-basis: 100%;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-status-error, #ef4444);
+}
+
+/* Spec 2496: the On ice group, drawn as Tracking is; each row its heading, since and until when, and Bring back. */
+.decisions-on-ice-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.decisions-on-ice-row + .decisions-on-ice-row {
+  border-top: 1px solid var(--codev-wv-border, #333333);
+}
+
+.decisions-on-ice-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
+.decisions-on-ice-toggle {
+  flex: 1 1 12em;
+  min-height: 44px;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--codev-wv-fg, #e0e0e0);
+  background: none;
+  border: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.decisions-on-ice-toggle:hover {
+  text-decoration: underline;
+}
+
+.decisions-on-ice-row .decisions-card {
+  margin: 4px 0 12px;
+}
+
+/* Spec 2496: the workspace tab's Put on ice… and its choices, in place above the item groups. */
+.decisions-ice-many-control {
+  margin: 4px 0 12px;
+}
+
+.decisions-ice-many-set {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: none;
+}
+
+.decisions-ice-many-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  color: var(--codev-wv-fg, #e0e0e0);
+}
+
+.decisions-ice-many-choice input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.decisions-ice-many-actions {
+  justify-content: flex-start;
+  gap: 10px 18px;
+}
+
+.decisions-ice-many-none {
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
 .decisions-ruled-empty {
   font-size: var(--codev-wv-font-size-sm, 12px);
   color: var(--codev-wv-fg-muted, #666666);

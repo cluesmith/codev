@@ -178,6 +178,9 @@ listed words, rides along in the next message, as it is by then. Each line begin
 its kind, so you can tell them apart: `WAITING`, `WORDS`, `ANSWERED` or `STUCK` first, then `ALSO`
 for what rides along.
 
+- **An item on ice was set aside by the person, not answered.** Putting it on ice rides along; do
+  not raise it, or count it as waiting, until it is back from ice, which wakes you as `WAITING`.
+
 - **Your picture of what is open can be behind until your next message.** An item you were told of
   may have been ruled or closed since, and nothing woke you for it. Before you act on how long
   something has been open, check it is still open with `afx machine attention`.

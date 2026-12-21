@@ -11,7 +11,8 @@ import { decisionsFileProblemText } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
 import { History } from './decisions/History.js';
 import { attentionCounts } from './decisions/counts.js';
-import { groupByKind, isWaiting, respondingCount, waitingCount } from './decisions/kinds.js';
+import { groupByKind, isOnIce, isWaiting, respondingCount, waitingCount } from './decisions/kinds.js';
+import { IceManyControl, OnIceGroup } from './decisions/OnIce.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
 import { RequestCard } from './decisions/RequestCard.js';
 import { RequestForm } from './decisions/RequestForm.js';
@@ -122,7 +123,11 @@ interface DecisionsBodyProps {
 function DecisionsBody({ doc, workspaceName, ruling, handlers, form, onOpenSession, history }: DecisionsBodyProps) {
   // Keyed over the whole file, in its order, before grouping: a card's key and anchor do not depend on its group.
   const keys = decisionCardKeys(doc.items);
-  const groups = groupByKind(doc.items.map((item, index) => ({ item, ...keys[index] })), (entry) => entry.item);
+  const entries = doc.items.map((item, index) => ({ item, ...keys[index] }));
+  // Spec 2496: an item on ice leaves its kind group for the On ice group, in the file's order.
+  const onIce = entries.filter((entry) => isOnIce(entry.item));
+  const shownItems = entries.filter((entry) => !isOnIce(entry.item));
+  const groups = groupByKind(shownItems, (entry) => entry.item);
   // Spec 2269: from a Tower that sends requests; an older one's document carries none, and shows neither form nor group.
   const { requests } = doc;
   const open = requests?.open ?? [];
@@ -139,7 +144,10 @@ function DecisionsBody({ doc, workspaceName, ruling, handlers, form, onOpenSessi
       {doc.problems.map(problem => (
         <div key={problem} className="decisions-notice" role="status">{decisionsFileProblemText(problem, doc.outsideOpen)}</div>
       ))}
-      {doc.items.length > 0 ? (
+      {/* Spec 2496: above the item groups, while any item is open and this Tower keeps ice; once open, it stays
+          until closed, so a refusal stays in view after the list empties. */}
+      {handlers.ice && <IceManyControl items={doc.items} ice={handlers.ice} />}
+      {shownItems.length > 0 ? (
         // Spec 2209 (D5): by kind, each group in the file's order. An item ruled but not yet closed stays in its group, uncounted.
         groups.map((group) => {
           const waiting = group.items.filter((entry) => isWaiting(entry.item)).length;
@@ -171,6 +179,7 @@ function DecisionsBody({ doc, workspaceName, ruling, handlers, form, onOpenSessi
           && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <RequestGroup kind="responding" heading="Responding" open={open.filter(isResponding)} {...requestGroup} />
+      <OnIceGroup entries={onIce} ruling={ruling} handlers={handlers} workspace={workspaceName ?? requests?.workspaceName} />
       <Tracking tracked={requests?.tracked ?? []} followups={requests?.followups ?? []} {...requestGroup} />
       {/* Spec 2338: what has ended, read again whenever the document changes; never beside the Closed list. */}
       {history ? <History host={history} version={doc.version} /> : (
@@ -248,7 +257,8 @@ export function DecisionsView({ host, isActive, workspaceName, focusItem, onFocu
   const contentRef = useRef<HTMLDivElement>(null);
   const [doneSaid, setDoneSaid] = useState<{ text: string; count: number } | null>(null);
   const order = useMemo(
-    () => (doc ? [...new Set(groupByKind(doc.items, item => item).flatMap(group => group.items.map(item => item.id)))] : []),
+    // Spec 2496: not the items on ice, which are out of the groups.
+    () => (doc ? [...new Set(groupByKind(doc.items.filter(item => !isOnIce(item)), item => item).flatMap(group => group.items.map(item => item.id)))] : []),
     [doc],
   );
   // The order as the last commit showed it: the order from before the ruling, whenever it is told.

@@ -1673,6 +1673,43 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     });
 
   attentionCmd
+    .command('ice <ids...>')
+    .description("Put open items on ice for the owner: parked, not answered, out of every waiting count, until a date or until the owner says")
+    .option('--until <date>', 'Bring them back by themselves then: a day (2026-12-22, 00:00 here) or a time with its zone; in the future')
+    .option('--a-human-explicitly-approved-this', "The owner said so: putting an item on ice is the owner's decision")
+    .addHelpText(
+      'after',
+      [
+        '',
+        "Run it in the workspace's directory. All or none: when Tower refuses one item, nothing is put on ice.",
+        'Each item\'s architect is told once (ON ICE <id>). An item already on ice is left as it is; to change its',
+        'date, bring it back (afx attention unice <id>) and put it on ice again.',
+      ].join('\n'),
+    )
+    .action(async (ids: string[], options: { until?: string; aHumanExplicitlyApprovedThis?: boolean }) => {
+      const { attentionIce } = await import('./commands/attention.js');
+      try {
+        await attentionIce({ ids, until: options.until, approved: options.aHumanExplicitlyApprovedThis });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('unice <ids...>')
+    .description('Bring items back from ice: they wait on the owner again, and each architect is told (OFF ICE <id>)')
+    .action(async (ids: string[]) => {
+      const { attentionUnice } = await import('./commands/attention.js');
+      try {
+        await attentionUnice({ ids });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
     .command('requests')
     .description("List the owner's open and tracked requests to main, and the architects' follow-ups")
     .action(async () => {

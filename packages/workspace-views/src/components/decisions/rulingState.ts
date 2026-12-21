@@ -158,9 +158,22 @@ export interface RulingState {
   tracking: ReadonlySet<string>;
   /** Spec 2269: why the last Done or (Spec 2299) Track on a request did not go, by request id. */
   endRefusals: ReadonlyMap<string, string>;
+  /** Spec 2496: items whose Put on ice or Bring back is in flight; their cards' actions wait for the answer. */
+  icing: ReadonlySet<string>;
+  /**
+   * Spec 2496: why an item's last Put on ice or Bring back did not go, by item id, with whether the item was on
+   * ice when it was refused (true for Bring back). Dropped once the item is gone or is no longer in that state.
+   */
+  iceRefusals: ReadonlyMap<string, IceRefusal>;
   /** Issue #2431: rulings done and not yet told to the page, in the order they were done. */
   done: readonly RulingDone[];
   nextHeldKey: number;
+}
+
+/** Spec 2496: why a Put on ice or Bring back did not go, and whether the item was on ice when it was refused. */
+export interface IceRefusal {
+  text: string;
+  onIce: boolean;
 }
 
 /** Spec 2209: what a card does with the owner's question. */
@@ -192,6 +205,19 @@ export interface RequestHandlers {
   onTrack?: (request: DecisionRequest) => void;
 }
 
+/** Spec 2496: putting items on ice and bringing them back. */
+export interface IceHandlers {
+  /** Put on ice, until `until` (an ISO-8601 instant) or, without it, until the owner says. */
+  onIce: (item: DecisionItem, until?: string) => void;
+  /** Bring back. */
+  onUnice: (item: DecisionItem) => void;
+  /**
+   * Put several on ice in one request, all or none. Resolves to null when they went, else to why not; the
+   * document is then read again, so the list shows what is now so.
+   */
+  onIceMany: (ids: readonly string[], until?: string) => Promise<string | null>;
+}
+
 /** What a card does with the owner's input. */
 export interface RulingHandlers {
   onEdit: (item: DecisionItem, edit: DraftEdit) => void;
@@ -205,6 +231,8 @@ export interface RulingHandlers {
    * argument) and the host sends, ends or tracks requests.
    */
   request?: RequestHandlers;
+  /** Spec 2496: absent when the host has no `iceItems` and `uniceItems`; a card then offers neither. */
+  ice?: IceHandlers;
   /** The card's "Show it": scroll to that held draft. */
   onShowHeld: (key: number) => void;
 }
@@ -212,7 +240,8 @@ export interface RulingHandlers {
 /** The empty draft store: nothing typed, held or in flight. Spec 2338: what a History card is drawn with. */
 export const NO_RULINGS: RulingState = {
   drafts: new Map(), held: [], submitting: new Set(), notKnown: new Map(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
-  replies: new Map(), replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(), done: [], nextHeldKey: 0,
+  replies: new Map(), replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(),
+  icing: new Set(), iceRefusals: new Map(), done: [], nextHeldKey: 0,
 };
 
 /** Does nothing: a card given {@link NO_ACTIONS} never calls it. */
@@ -301,6 +330,19 @@ function withPress(ruling: RulingState, press: 'ending' | 'tracking', id: string
   if (refusal === undefined) endRefusals.delete(id);
   else endRefusals.set(id, refusal);
   return { ...ruling, [press]: inFlight, endRefusals };
+}
+
+/** Spec 2496: `ruling` with the Put on ice or Bring back of `ids` in flight or not, and why the last one did not go (or nothing). */
+function withIcing(ruling: RulingState, ids: readonly string[], pressing: boolean, refusal: IceRefusal | undefined): RulingState {
+  const icing = new Set(ruling.icing);
+  const iceRefusals = new Map(ruling.iceRefusals);
+  for (const id of ids) {
+    if (pressing) icing.add(id);
+    else icing.delete(id);
+    if (refusal === undefined) iceRefusals.delete(id);
+    else iceRefusals.set(id, refusal);
+  }
+  return { ...ruling, icing, iceRefusals };
 }
 
 /**
@@ -394,6 +436,7 @@ export function reconcile(
   let questions: Map<string, QuestionDraft> | null = null;
   let replies: Map<string, ReplyDraft> | null = null;
   let endRefusals: Map<string, string> | null = null;
+  let iceRefusals: Map<string, IceRefusal> | null = null;
   const held = [...ruling.held];
   const done = [...ruling.done];
   let nextHeldKey = ruling.nextHeldKey;
@@ -477,11 +520,20 @@ export function reconcile(
     endRefusals ??= new Map(ruling.endRefusals);
     endRefusals.delete(id);
   }
+  // Spec 2496: a card's ice refusal goes once its item is gone or has moved out of the state it was refused in,
+  // so it is not shown again when the item is next put on ice or brought back.
+  for (const [id, refused] of itemsKnown ? ruling.iceRefusals : []) {
+    if (ruling.icing.has(id)) continue;
+    const item = itemOfId(doc, id, gone ?? 'file-missing');
+    if (typeof item !== 'string' && Boolean(item.onIce) === refused.onIce) continue;
+    iceRefusals ??= new Map(ruling.iceRefusals);
+    iceRefusals.delete(id);
+  }
   const sentWithRuling = itemsKnown
     ? ruling.sentWithRuling.filter(note => typeof itemOfId(doc, note.id, gone ?? 'file-missing') !== 'string')
     : ruling.sentWithRuling;
   const notesGone = sentWithRuling.length !== ruling.sentWithRuling.length;
-  if (!drafts && !notKnown && !questions && !replies && !endRefusals && !notesGone) return ruling;
+  if (!drafts && !notKnown && !questions && !replies && !endRefusals && !iceRefusals && !notesGone) return ruling;
   return {
     ...ruling,
     drafts: drafts ?? ruling.drafts,
@@ -489,6 +541,7 @@ export function reconcile(
     questions: questions ?? ruling.questions,
     replies: replies ?? ruling.replies,
     endRefusals: endRefusals ?? ruling.endRefusals,
+    iceRefusals: iceRefusals ?? ruling.iceRefusals,
     held,
     done: done.length === ruling.done.length ? ruling.done : done,
     sentWithRuling: notesGone ? sentWithRuling : ruling.sentWithRuling,
@@ -585,7 +638,7 @@ export interface RulingRequests {
 export function useRulingState(
   doc: RulingDocument | null,
   gone: DocumentGone | null,
-  host: Pick<DecisionsViewHost, 'read' | 'rule' | 'ask' | 'sendRequest' | 'endRequest' | 'trackRequest'>,
+  host: Pick<DecisionsViewHost, 'read' | 'rule' | 'ask' | 'sendRequest' | 'endRequest' | 'trackRequest' | 'iceItems' | 'uniceItems'>,
   onDocument: (doc: DecisionsDocument) => void,
   requests?: RulingRequests,
   options: RulingOptions = {},
@@ -635,7 +688,7 @@ export function useRulingState(
   // one box's question is out; an edit that comes anyway changes nothing.
   const onEdit = useCallback((item: DecisionItem, edit: DraftEdit) => {
     setRuling(prev => {
-      if (prev.submitting.has(item.id) || prev.notKnown.has(item.id) || prev.asking.has(item.id)) return prev;
+      if (prev.submitting.has(item.id) || prev.notKnown.has(item.id) || prev.asking.has(item.id) || prev.icing.has(item.id)) return prev;
       const draft: Draft = { ...(prev.drafts.get(item.id) ?? freshDraft(item)), ...edit, question: item.question };
       if ('word' in edit) delete draft.droppedWord;
       return withDraft(prev, item.id, draft, false);
@@ -960,6 +1013,56 @@ export function useRulingState(
     return host.trackRequest({ id: request.id, answers: answersHeld(request) });
   }), [host, pressOn]);
 
+  /**
+   * Spec 2496: one press of Put on ice or Bring back on `ids`: the document it returns is taken, so the card
+   * moves at once; why it did not go is kept on each card (null when it went). Drafts are the store's, by
+   * id, so whatever is typed on a card goes with it into and out of On ice.
+   */
+  const pressIce = useCallback(async (ids: readonly string[], onIce: boolean, what: string, send: () => Promise<DecisionRulingResult>): Promise<string | null> => {
+    setRuling(prev => withIcing(prev, ids, true, undefined));
+    let result: DecisionRulingResult;
+    try {
+      result = await send();
+    } catch (err) {
+      result = { kind: 'error', message: `${what}: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    if (result.kind === 'document') onDocument(result.document);
+    const refusal = result.kind === 'document' ? null : result.message;
+    setRuling(prev => withIcing(prev, ids, false, refusal === null ? undefined : { text: refusal, onIce }));
+    return refusal;
+  }, [onDocument]);
+
+  const onIce = useCallback((item: DecisionItem, until?: string) => {
+    void pressIce([item.id], false, 'It could not be put on ice', async () => {
+      if (!host.iceItems) throw new Error('this page puts nothing on ice');
+      return host.iceItems({ ids: [item.id], ...(until !== undefined && { until }) });
+    });
+  }, [host, pressIce]);
+
+  const onUnice = useCallback((item: DecisionItem) => {
+    void pressIce([item.id], true, 'It could not be brought back', async () => {
+      if (!host.uniceItems) throw new Error('this page brings nothing back');
+      return host.uniceItems({ ids: [item.id] });
+    });
+  }, [host, pressIce]);
+
+  // The batch's refusal is the form's to show, not each card's; after one, the document is read again.
+  const onIceMany = useCallback(async (ids: readonly string[], until?: string): Promise<string | null> => {
+    const refusal = await pressIce(ids, false, 'Nothing was put on ice', async () => {
+      if (!host.iceItems) throw new Error('this page puts nothing on ice');
+      return host.iceItems({ ids: [...ids], ...(until !== undefined && { until }) });
+    });
+    if (refusal === null) return null;
+    setRuling(prev => withIcing(prev, ids, false, undefined));
+    try {
+      const read = await host.read();
+      if (read.kind === 'document') onDocument(read.document);
+    } catch {
+      // Written never to throw; the next poll reads it in any case.
+    }
+    return refusal;
+  }, [host, pressIce, onDocument]);
+
   const onDiscard = useCallback((key: number) => {
     setRuling(prev => ({ ...prev, held: prev.held.filter(draft => draft.key !== key) }));
   }, []);
@@ -976,6 +1079,7 @@ export function useRulingState(
   const endsRequests = requests !== undefined && host.endRequest !== undefined;
   // Spec 2299: a Tower that sends no `tracked` has no Track, whatever the host can send.
   const tracksRequests = openRequests?.tracked !== undefined && host.trackRequest !== undefined;
+  const icesItems = host.iceItems !== undefined && host.uniceItems !== undefined;
   const handlers = useMemo<RulingHandlers>(() => ({
     onEdit,
     onSubmit,
@@ -988,8 +1092,9 @@ export function useRulingState(
         ...(tracksRequests && { onTrack }),
       },
     }),
+    ...(icesItems && { ice: { onIce, onUnice, onIceMany } }),
     onShowHeld,
-  }), [onEdit, onSubmit, onReadAgain, takesQuestions, onQuestionEdit, onAsk, onAskNote, sendsRequests, endsRequests, tracksRequests, onReplyEdit, onReply, onDone, onTrack, onShowHeld]);
+  }), [onEdit, onSubmit, onReadAgain, takesQuestions, onQuestionEdit, onAsk, onAskNote, sendsRequests, endsRequests, tracksRequests, onReplyEdit, onReply, onDone, onTrack, icesItems, onIce, onUnice, onIceMany, onShowHeld]);
 
   const onSend = useCallback((key: number) => { void sendHeld(key); }, [sendHeld]);
   const sendable = useMemo(() => new Set(ruling.held

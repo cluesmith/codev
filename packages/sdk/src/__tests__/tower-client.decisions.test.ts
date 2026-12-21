@@ -332,3 +332,43 @@ describe('architect follow-up writes', () => {
     ]);
   });
 });
+
+describe('iceDecisionItems and uniceDecisionItems (Spec 2496)', () => {
+  it('posts the ids and the date to the ice route and returns the re-parsed document', async () => {
+    const { client, calls } = clientWith({ status: 200, body: { ok: true, document: DOCUMENT } });
+    const body = { ids: ['D-1', 'D-2'], until: '2027-01-05T09:00:00.000Z' };
+
+    const result = await client.iceDecisionItems(WS, body);
+
+    expect(result).toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, document: DOCUMENT } });
+    expect(calls[0].url).toBe(`${BASE}/ice`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(JSON.parse(calls[0].init.body as string)).toEqual(body);
+    expect(headersOf(calls[0].init)['Content-Type']).toBe('application/json');
+    expect(headersOf(calls[0].init)['codev-tower-key']).toBe('secret-key');
+  });
+
+  it('posts the ids to the unice route', async () => {
+    const { client, calls } = clientWith({ status: 200, body: { ok: true, document: DOCUMENT } });
+
+    const result = await client.uniceDecisionItems(WS, { ids: ['D-1'] });
+
+    expect(result).toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, document: DOCUMENT } });
+    expect(calls[0].url).toBe(`${BASE}/unice`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ ids: ['D-1'] });
+  });
+
+  it('keeps a refusal with its code and message', async () => {
+    const refused = { ok: false, code: 'already-ruled', message: 'Item D-1 already has your word under it, so nothing was put on ice.' };
+    const { client } = clientWith({ status: 409, body: refused });
+
+    expect(await client.iceDecisionItems(WS, { ids: ['D-1'] })).toEqual({ kind: 'verdict', status: 409, verdict: refused });
+  });
+
+  it('is unreachable when Tower is down', async () => {
+    const { client } = clientWith(refusedConnection());
+
+    expect(await client.uniceDecisionItems(WS, { ids: ['D-1'] })).toEqual({ kind: 'unreachable', error: 'Tower not running' });
+  });
+});

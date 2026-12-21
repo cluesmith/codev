@@ -622,6 +622,29 @@ CREATE TABLE IF NOT EXISTS attention_removed_workspace (
 `;
 
 /**
+ * Spec 2496: the owner's times on ice, each tied to one stay of an item in the Attention log
+ * (`attention_item`). `until` is when it comes back by itself, null for "until the owner says".
+ * `ended_at`/`ended_by` are set once, never cleared: `owner` (brought back), `date` (its date came and
+ * a sweep or a new park claimed it), `answered` (a word was recorded under its line) or `closed` (the
+ * stay left the open list; a stay the log reopens later is not on ice again). One open record per
+ * stay. Removal and path respelling move the stays, and these rows follow them by reference. Times
+ * are epoch ms. Created by GLOBAL_SCHEMA and migration v39.
+ */
+export const ATTENTION_ICE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_item_ice (
+  id INTEGER PRIMARY KEY,
+  item INTEGER NOT NULL REFERENCES attention_item(id),
+  since INTEGER NOT NULL,
+  until INTEGER,
+  ended_at INTEGER,
+  ended_by TEXT CHECK (ended_by IN ('owner', 'date', 'answered', 'closed')),
+  CHECK ((ended_at IS NULL) = (ended_by IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_attention_item_ice_item ON attention_item_ice(item);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_item_ice_open ON attention_item_ice(item) WHERE ended_at IS NULL;
+`;
+
+/**
  * Spec 2296: what Tower last compared of each workspace's Attention list, and each change not yet told
  * to the Machine Manager.
  *
@@ -873,6 +896,7 @@ ${ATTENTION_THREAD_SCHEMA}
 ${ATTENTION_REQUEST_DONE_SCHEMA}
 ${ATTENTION_REQUEST_TRACKED_SCHEMA}
 ${ATTENTION_LOG_SCHEMA}
+${ATTENTION_ICE_SCHEMA}
 ${ATTENTION_FOLLOWUP_SCHEMA}
 ${ATTENTION_CHANGES_SCHEMA}
 ${NOTIFICATIONS_SCHEMA}

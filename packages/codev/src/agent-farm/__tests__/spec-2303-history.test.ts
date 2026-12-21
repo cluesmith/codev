@@ -83,6 +83,7 @@ describe('Spec 2303 — how an entry ended, and when', () => {
       rulings: [{ at: iso(5), route: 'tab', word: 'yes', text: 'yes\n\nbut slowly', liftedAt: null }],
       closingLine: '- **web-1** · → `yes`',
       qa: [],
+      ice: [],
     }]);
   });
 

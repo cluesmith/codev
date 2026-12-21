@@ -275,6 +275,7 @@ describe('Tower, with stand-in sessions', () => {
       origin: async () => ({ url: null, reason: 'test' }) as never,
       decisions: async (paths) => paths.map(() => ({ hasFile: false, filePath: 'x', open: null, reason: null })),
       requestCounts: () => ({ waiting: 0, responding: 0 }),
+      onIce: () => new Set(),
       builderOwners: () => new Map(),
       harnesses: () => [],
       machineManager: () => ({ state: 'stopped', harness: null, reason: null, readinessKnown: true, address: 'manager', since: null, terminalId: null }) as never,

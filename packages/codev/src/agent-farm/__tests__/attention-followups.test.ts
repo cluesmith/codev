@@ -73,8 +73,8 @@ describe('architect follow-up storage', () => {
     const count = openRequestCounts(db, workspacePath);
     const requests = db.prepare('SELECT * FROM attention_thread').all();
     runGlobalMigrations(db, { log: () => undefined });
-    expect(GLOBAL_CURRENT_VERSION).toBe(38);
-    expect(db.prepare('SELECT max(version) AS v FROM _migrations').get()).toEqual({ v: 38 });
+    expect(GLOBAL_CURRENT_VERSION).toBe(39);
+    expect(db.prepare('SELECT max(version) AS v FROM _migrations').get()).toEqual({ v: 39 });
     const schemaOf = (target: Database.Database): unknown[] => target.prepare(
       "SELECT name, sql FROM sqlite_master WHERE tbl_name IN ('attention_followup', 'attention_followup_post') ORDER BY name",
     ).all();

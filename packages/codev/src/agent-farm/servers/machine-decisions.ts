@@ -24,6 +24,7 @@ import {
 import { readPeerAttention, recordList } from '../db/attention-log.js';
 import { openRequestCounts } from '../db/attention-thread.js';
 import { activeFollowups } from '../db/attention-followups.js';
+import { iceNow } from '../db/attention-ice.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitects } from '../state.js';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
@@ -117,11 +118,18 @@ export function assertOneReadEach(reads: readonly DecisionsFileRead[], asked: nu
 
 /**
  * Items still waiting on the person's word: those under `## Open` with nothing written below their
- * `**Your word:**` line, of every kind, an item with a fault included (Spec 2209: the one count).
+ * `**Your word:**` line, of every kind, an item with a fault included (Spec 2209: the one count), but for
+ * those the person put on ice (Spec 2496): those `onIce` names, and any whose read already carries `onIce`.
  */
-export function unruledCount(open: MachineDecisionsOpen): number {
-  return open.items.filter((item) => item.currentRuling === '').length;
+export function unruledCount(open: MachineDecisionsOpen, onIce: ReadonlySet<string>): number {
+  return open.items.filter((item) => item.currentRuling === '' && !item.onIce && !onIce.has(item.id)).length;
 }
+
+/** Spec 2496: the ids of a workspace's items on ice now, read when called. It throws when they cannot be read. */
+export type IceReader = () => ReadonlySet<string>;
+
+/** Spec 2496: a workspace with nothing on ice. */
+export const NOTHING_ON_ICE: IceReader = () => new Set();
 
 /**
  * The workspace's open requests by whose turn it is (Spec 2269, Issue #2295), read when called: the
@@ -141,11 +149,11 @@ function message(err: unknown): string {
  * answering are counted apart (Issue #2295), since that is when the workspace's Attention tab, which
  * shows them, exists; requests that cannot be read make it null too.
  */
-export function overviewAttention(read: DecisionsFileRead, requestCounts: RequestCounts): OverviewAttention | null {
+export function overviewAttention(read: DecisionsFileRead, requestCounts: RequestCounts, onIce: IceReader): OverviewAttention | null {
   if (read.open !== null) {
     try {
       const { waiting, responding } = requestCounts();
-      return { hasFile: true, waiting: unruledCount(read.open) + waiting, responding };
+      return { hasFile: true, waiting: unruledCount(read.open, onIce()) + waiting, responding };
     } catch {
       return null;
     }
@@ -165,6 +173,7 @@ export function overviewAttention(read: DecisionsFileRead, requestCounts: Reques
 export function machineWorkspaceDecisions(
   read: DecisionsFileRead,
   requestCounts: RequestCounts,
+  onIce: IceReader,
 ): Pick<MachineWorkspace, 'decisionsFile' | 'openDecisions' | 'outsideOpen' | 'openRequests' | 'decisionsReason'> {
   let openRequests: MachineRequestCounts | null = null;
   let requestsReason: string | null = null;
@@ -174,7 +183,13 @@ export function machineWorkspaceDecisions(
     requestsReason = `its requests could not be read: ${message(err)}`;
   }
   if (read.open) {
-    const openDecisions = openRequests === null ? null : unruledCount(read.open) + openRequests.waiting;
+    let iced: ReadonlySet<string> | null = null;
+    try {
+      iced = onIce();
+    } catch (err) {
+      requestsReason = `${requestsReason === null ? '' : `${requestsReason}; `}what is on ice could not be read: ${message(err)}`;
+    }
+    const openDecisions = openRequests === null || iced === null ? null : unruledCount(read.open, iced) + openRequests.waiting;
     // Issue #2437: the items outside ## Open, which the count leaves out, named beside it.
     const outsideOpen = read.open.outsideOpen ?? [];
     return { decisionsFile: true, openDecisions, ...(outsideOpen.length > 0 && { outsideOpen }), openRequests, decisionsReason: requestsReason };
@@ -236,7 +251,7 @@ export function towerDecisionsToCompare(runningPaths: readonly string[]): Promis
  * machine reads: an unchanged file costs a stat, and is not read again.
  */
 export async function towerWorkspaceAttention(workspacePath: string): Promise<OverviewAttention | null> {
-  return overviewAttention(await towerDecisionsCache.readOne(workspacePath), () => towerRequestCounts(workspacePath));
+  return overviewAttention(await towerDecisionsCache.readOne(workspacePath), () => towerRequestCounts(workspacePath), () => towerOnIce(workspacePath));
 }
 
 /**
@@ -264,9 +279,19 @@ export function towerThreadReader(workspacePath: string): ThreadReader {
  * ms) that carry more than a word, no more than a read carries. Each workspace is keyed as every reader
  * of the log keys it.
  */
-export function towerPeerAttention(workspacePaths: readonly string[], since: number): ReturnType<typeof readPeerAttention>[] {
+export function towerPeerAttention(workspacePaths: readonly string[], since: number): Array<ReturnType<typeof readPeerAttention> & { onIce: ReturnType<typeof iceNow> }> {
   const db = getGlobalDb();
-  return workspacePaths.map((workspacePath) => readPeerAttention(db, normalizeWorkspacePath(workspacePath), since, PEER_READ_MAX_OWN_WORDS));
+  const now = Date.now();
+  return workspacePaths.map((workspacePath) => {
+    const key = normalizeWorkspacePath(workspacePath);
+    // Spec 2496: what is on ice now, so a reader on another Tower can leave it out of its count.
+    return { ...readPeerAttention(db, key, since, PEER_READ_MAX_OWN_WORDS), onIce: iceNow(db, key, now) };
+  });
+}
+
+/** Spec 2496: the ids of a workspace's items on ice now, in Tower's records, keyed as every reader of the log keys it. */
+export function towerOnIce(workspacePath: string): ReadonlySet<string> {
+  return new Set(iceNow(getGlobalDb(), normalizeWorkspacePath(workspacePath), Date.now()).keys());
 }
 
 /** A workspace's open requests by whose turn it is (Spec 2269, Issue #2295), in Tower's records. */

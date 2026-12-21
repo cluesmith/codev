@@ -373,18 +373,21 @@ describe('one renderer for afx machine, locally and with --tower', () => {
       '',
       'Attention',
       '  a: /w/a (no Decisions file)',
-      // Spec 2209: the one count, what waits on the owner; the ruled a-2 is listed, not counted.
-      '  b: /w/b (1 waiting)',
-      '    z-1: Ship it?',
-      // Issue #2449: when Tower first saw it, from its own record.
-      expect.stringMatching(/^ {6}waiting for your word, asked .*, first seen .* ago$/),
-      // Issue #2435: the recommended word, and the Impact line as plain text.
-      '      recommended: ship',
-      '      impact: it ships tonight.',
+      // Spec 2209: the one count, what waits on the owner; the ruled a-2 is listed, not counted. Spec 2496: z-1,
+      // on ice in the fixture's record, is not counted either, and is listed after the others under "On ice".
+      '  b: /w/b (nothing waiting)',
       '    a-2: Merge it?',
       // Tower has no record of a-2: no first-seen time.
       '      your word: yes',
+      // Issue #2435: the recommended word.
       '      recommended: ship',
+      '    On ice',
+      '      z-1: Ship it?',
+      // Issue #2449: when Tower first saw it, from its own record.
+      expect.stringMatching(/^ {8}on ice since .* ago, until you say, asked .*, first seen .* ago$/),
+      // Issue #2435: the recommended word, and the Impact line as plain text.
+      '        recommended: ship',
+      '        impact: it ships tonight.',
       // Issue #2449: the owner's recent answers in their own words, newest first; a word alone and one too old are not there.
       expect.stringMatching(/^ {4}your words on r-1: Release it\? \(ship\), .* ago$/),
       '      After the docs land.',
@@ -396,12 +399,15 @@ describe('one renderer for afx machine, locally and with --tower', () => {
     ]);
   });
 
-  it('counts what waits the same locally as from another Tower (Spec 2209)', async () => {
+  it('counts what waits the same locally as from another Tower (Spec 2209), z-1 on ice in neither (Spec 2496)', async () => {
     expect(await machineDecisions({})).toBe(0);
-    expect(printed).toContain('  b: /w/b (1 waiting)');
+    expect(printed).toContain('  b: /w/b (nothing waiting)');
+    // This Tower's own read names each item with its code.
+    expect(printed).toContainEqual(expect.stringMatching(/^ {6}\[\S+\] z-1: Ship it\?$/));
     printed.length = 0;
     expect(await machineDecisions({ tower: 'devvm' })).toBe(0);
-    expect(printed).toContain('  b: /w/b (1 waiting)');
+    expect(printed).toContain('  b: /w/b (nothing waiting)');
+    expect(printed).toContain('      z-1: Ship it?');
   });
 });
 
@@ -440,7 +446,7 @@ describe('exit codes and refusals', () => {
     errors.length = 0;
     expect(await machineDecisions({ tower: 'devvm' })).toBe(1);
     expect(printed[0]).toBe(`Read from devvm at ${REMOTE.readAt}`);
-    expect(printed).toContain('    z-1: Ship it?');
+    expect(printed).toContain('    a-2: Merge it?');
     expect(errors).toEqual([`The read is incomplete: only 2 pages arrived. ${why}`]);
   });
 

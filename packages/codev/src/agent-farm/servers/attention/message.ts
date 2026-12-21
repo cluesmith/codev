@@ -112,6 +112,13 @@ function sinceTime(since: number, at: number): string {
   return sameDay ? time : `${start.getDate()} ${MONTHS[start.getMonth()]} ${time}`;
 }
 
+/** When an item on ice comes back by itself (Spec 2496), in this computer's time: `21 Dec 2026 09:00`. */
+function iceUntilTime(until: string): string {
+  const at = new Date(until);
+  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()} ${time}`;
+}
+
 /** What one change was, in a few words. */
 function happened(change: UntoldChange): string {
   const { what, detail } = change;
@@ -128,6 +135,10 @@ function happened(change: UntoldChange): string {
       return 'the person replied';
     case 'tracked':
       return 'the person tracked it';
+    case 'iced':
+      return detail === null ? 'the person put it on ice until they say' : `the person put it on ice until ${iceUntilTime(detail)}`;
+    case 'thawed':
+      return 'back from ice';
     case 'ended':
       return detail === 'tracked' ? 'ended, no longer tracked' : 'ended';
     case 'appeared':

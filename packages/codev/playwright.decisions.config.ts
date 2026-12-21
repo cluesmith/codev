@@ -2,7 +2,8 @@
  * Playwright configuration for the Decisions tab suite (Spec 1819), the workspace SVG suite (#2084),
  * the file viewer suite (#2055), the paste-limit suite (#2161), the size-holder suite (Spec 2202), the
  * Refresh suite (#2210), the on-screen keyboard suite (#2253), the requests suite (Spec 2269), the
- * suite of tracking one (Spec 2299) and the Attention page's History (Spec 2338), and nothing else.
+ * suite of tracking one (Spec 2299), the Attention page's History (Spec 2338) and putting items on ice
+ * (Spec 2496), and nothing else.
  *
  * These suites write files, so they never touch the repository workspace: they run without the
  * default config's global setup (which activates the repository workspace on the test Tower and
@@ -16,7 +17,7 @@
 
 import path from 'node:path';
 import { defineConfig } from '@playwright/test';
-import base, { DECISIONS_SUITE, FILE_VIEWER_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE, KEYBOARD_SUITE, PASTE_LIMIT_SUITE, REFRESH_SUITE, REQUESTS_SUITE, SIZE_HOLDER_SUITE, TRACK_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
+import base, { DECISIONS_SUITE, FILE_VIEWER_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE, ICE_SUITE, KEYBOARD_SUITE, PASTE_LIMIT_SUITE, REFRESH_SUITE, REQUESTS_SUITE, SIZE_HOLDER_SUITE, TRACK_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
 import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 // The Tower this config starts must share nothing with a live one, so refuse before it starts:
@@ -41,7 +42,7 @@ for (const name of ['CODEV_AGENT_FARM_DIR', 'SHELLPER_SOCKET_DIR']) {
  * each other's items. They share one worker; a suite whose workspaces are all in the temp directory,
  * which the page leaves out, runs beside them.
  */
-const LISTED_SUITES = [DECISIONS_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE];
+const LISTED_SUITES = [DECISIONS_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, FOLLOWUP_SUITE, HISTORY_SUITE, ICE_SUITE];
 const UNLISTED_SUITES = [WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE];
 
 export default defineConfig({
