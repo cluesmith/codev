@@ -636,7 +636,7 @@ async function removeWorktree(target: WorktreeTarget, progressMs: number): Promi
     }, progressMs);
     let result: Awaited<ReturnType<typeof gitArgv>>;
     try {
-      result = await gitArgv(['worktree', 'remove', '--', target.worktree], target.mainRoot, { timeoutMs: null });
+      result = await gitArgv(['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', '--', target.worktree], target.mainRoot, { timeoutMs: null });
     } finally {
       clearInterval(progress);
     }
