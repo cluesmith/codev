@@ -88,8 +88,9 @@ vi.mock('../lib/git-argv.js', async (importOriginal) => {
     ...actual,
     gitArgv: async (args: readonly string[], cwd: string, options?: { timeoutMs?: number | null }) => {
       shared.gitCalls.push([...args]);
-      shared.gitLimits.push([args.slice(0, 2).join(' '), options?.timeoutMs]);
-      if (args[0] === 'worktree' && args[1] === 'remove') await new Promise((r) => setTimeout(r, shared.removalDelayMs));
+      const command = args[0] === '-c' ? args.slice(2) : args;
+      shared.gitLimits.push([command.slice(0, 2).join(' '), options?.timeoutMs]);
+      if (command[0] === 'worktree' && command[1] === 'remove') await new Promise((r) => setTimeout(r, shared.removalDelayMs));
       return actual.gitArgv(args, cwd, options);
     },
   };
@@ -397,7 +398,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
         expect(shared.gitCalls).toContainEqual(['(removeWorktreeDirectory)', lanes[0].b.dir]);
         expect(shared.gitCalls).toContainEqual(['worktree', 'prune']);
       } else {
-        expect(shared.gitCalls).toContainEqual(['worktree', 'remove', '--', lanes[0].b.dir]);
+        expect(shared.gitCalls).toContainEqual(['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', '--', lanes[0].b.dir]);
       }
       expect(shared.gitCalls).toContainEqual(['branch', '-D', '--', lanes[0].b.branch]);
       expect(shared.refreshed).toBe(lanes.length);
@@ -841,8 +842,9 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(fs.existsSync(keptDir('air-50'))).toBe(false);
     });
 
-    it.skipIf(isWindows)("a file written after the re-check: git's non-force removal refuses, exit 2, no success line, row kept", async () => {
+    it.skipIf(isWindows).each(['default', 'no'])("a file written after the re-check: git's non-force removal refuses, exit 2, no success line, row kept (status.showUntrackedFiles=%s)", async (setting) => {
       const b = finished('air-51');
+      if (setting === 'no') fx.git(fx.main, 'config', '--local', 'status.showUntrackedFiles', 'no');
       const row = rowFor(b);
       expect(await run({ project: row.id }, { beforeRemove: async () => writeFiles(b.dir, { 'later.md': 'x\n' }) })).toBe(2);
       expect(output()).toMatch(/git worktree remove refused: .*contains modified or untracked files/);
@@ -908,7 +910,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(removal).toBeGreaterThanOrEqual(0);
       expect(prune).toBeGreaterThan(removal);
       expect(branch).toBeGreaterThan(prune);
-      expect(shared.gitCalls.some((c) => c[0] === 'worktree' && c[1] === 'remove')).toBe(false);
+      expect(shared.gitCalls.some((c) => c.includes('worktree') && c.includes('remove'))).toBe(false);
       expect(fs.existsSync(b.dir)).toBe(false);
       expect(listed(b.dir)).toBe(false);
       expect(localTip(b.branch)).toBeNull();
